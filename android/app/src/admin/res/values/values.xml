@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">زوّادة إدارة</string>
+    <color name="window">#170F1D</color>
+    <color name="icon_background">#3A2348</color>
+</resources>

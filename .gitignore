@@ -1,0 +1,11 @@
+bin/
+obj/
+node_modules/
+android/build/
+android/.gradle/
+android/app/build/
+backend/src/Zowada.Api/data/
+__pycache__/
+android/keystore/
+*.jks
+*.keystore

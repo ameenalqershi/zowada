@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="channel_alerts">الطلبات والتنبيهات</string>
+    <string name="channel_shift">حالة الاستقبال</string>
+    <string name="pick_photo">اختر صورة</string>
+    <string name="shift_title">تستقبل الطلبات الآن</string>
+    <string name="shift_text">ترى الإدارة وعملاء طلباتك الجارية موقعك ما دام الاستقبال مفعّلًا</string>
+</resources>

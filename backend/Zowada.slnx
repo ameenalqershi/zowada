@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Zowada.Api/Zowada.Api.csproj" />
+    <Project Path="src/Zowada.Domain/Zowada.Domain.csproj" />
+    <Project Path="src/Zowada.Infrastructure/Zowada.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Zowada.Tests/Zowada.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>زوّادة</title><link rel="icon" href="customer/logo.svg">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font:16px/1.7 system-ui,'Segoe UI',Tahoma,sans-serif;color:#2a1424;background:radial-gradient(50% 45% at 90% 0,#f4a45899,transparent 72%),radial-gradient(50% 50% at 0 40%,#80b27888,transparent 74%),radial-gradient(60% 50% at 80% 100%,#c42c5644,transparent 74%),#dfe8e3 fixed;display:grid;place-items:center;padding:32px 18px}
+main{width:100%;max-width:980px}header{display:flex;align-items:center;gap:16px;margin-bottom:26px}header img{width:72px}h1{margin:0;font-size:38px;line-height:1.2}p{margin:0}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.c{background:linear-gradient(150deg,#ffffffc4,#ffffff70);border-radius:26px;padding:22px;box-shadow:inset 0 0 0 1px #ffffffc8,0 18px 34px -20px #461e3255}.c h2{margin:4px 0 2px;font-size:20px}.c img{width:84px}.m{opacity:.75;font-size:14.5px;min-height:52px}
+a{display:block;text-align:center;text-decoration:none;font-weight:600;border-radius:15px;padding:11px;margin-top:10px;color:#fff;background:#a3123a}a.s{background:#2a142414;color:#2a1424}a:focus-visible{outline:3px solid #a3123a;outline-offset:2px}code{direction:ltr;unicode-bidi:isolate;font:600 14px ui-monospace,monospace}#d{margin-top:16px;font-size:15px}
+</style></head><body><main>
+<header><img src="customer/logo.svg" alt=""><div><h1>زوّادة</h1><p>الخادم يعمل. افتح التطبيقات من المتصفح أو ثبّتها على هاتف أندرويد.</p></div></header>
+<div class="g">
+<section class="c"><img src="customer/food/burger.webp" alt=""><h2>تطبيق العميل</h2><p class="m">تصفح المطاعم والطلب والتتبع</p><a href="customer/">فتح في المتصفح</a><a class="s" href="downloads/zowada-customer.apk">تنزيل APK</a></section>
+<section class="c"><img src="customer/food/scooter.webp" alt=""><h2>تطبيق الكابتن</h2><p class="m">استقبال العروض والتوصيل والأرباح</p><a href="captain/">فتح في المتصفح</a><a class="s" href="downloads/zowada-captain.apk">تنزيل APK</a></section>
+<section class="c"><img src="customer/food/chart.webp" alt=""><h2>تطبيق الإدارة</h2><p class="m">الطلبات والمطاعم والكباتن والمالية</p><a href="admin/">فتح في المتصفح</a><a class="s" href="downloads/zowada-admin.apk">تنزيل APK</a></section>
+</div><section class="c" id="d" hidden><b>حسابات التجربة</b><br>العميل <code>0550000001</code> والرمز يظهر على الشاشة<br>الكابتن <code>0510000001</code> كلمة المرور <code>Captain@123</code><br>المدير <code>0500000000</code>، الدعم <code>0500000001</code>، مدير مطعم <code>0500000002</code> كلمة المرور <code>Admin@123</code></section>
+</main><script>fetch('api/config').then(r=>r.json()).then(c=>{document.getElementById('d').hidden=!c.demo}).catch(()=>{})</script></body></html>

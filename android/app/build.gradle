@@ -1,0 +1,32 @@
+plugins { id 'com.android.application' }
+
+// The screens are built from ../apps. Run `npm run build` there first; each flavour packages its own app.
+android {
+    namespace 'com.zowada.app'
+    compileSdk 35
+    defaultConfig { minSdk 24; targetSdk 35; versionCode 2; versionName '1.1.0' }
+    // The key is not in the repository: build-apk.sh makes a test one, or put yours here. Without it, release builds are unsigned.
+    def key = file('../keystore/demo.jks')
+    def pass = System.getenv('KEYSTORE_PASS') ?: 'zowada-demo'
+    if (key.exists()) signingConfigs { demo { storeFile key; storePassword pass; keyAlias 'demo'; keyPassword pass } }
+    buildTypes { release { minifyEnabled false; if (key.exists()) signingConfig signingConfigs.demo } }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    flavorDimensions = ['app']
+    productFlavors {
+        customer { dimension 'app'; applicationId 'com.zowada.customer' }
+        captain { dimension 'app'; applicationId 'com.zowada.captain' }
+        admin { dimension 'app'; applicationId 'com.zowada.admin' }
+    }
+    sourceSets {
+        customer { assets.srcDirs = ['build/web/customer'] }
+        captain { assets.srcDirs = ['build/web/captain'] }
+        admin { assets.srcDirs = ['build/web/admin'] }
+    }
+}
+['customer', 'captain', 'admin'].each { name ->
+    def copy = tasks.register("copyWeb${name.capitalize()}", Copy) {
+        from "../../backend/src/Zowada.Api/wwwroot/${name}"
+        into "build/web/${name}/www"
+    }
+    tasks.configureEach { if (it.name ==~ /pre${name.capitalize()}(Debug|Release)Build/) it.dependsOn(copy) }
+}

@@ -1,0 +1,14 @@
+services:
+  zowada:
+    build: .
+    ports: ["5080:5080"]
+    volumes: ["zowada-data:/data"]
+    restart: unless-stopped
+    environment:
+      Admin__Phone: "0500000000"
+      Admin__Password: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD}"
+      Sms__WebhookUrl: "${SMS_WEBHOOK_URL:-}"
+      # Seed__Demo: "true"        # demo city
+      # Otp__ExposeCode: "true"   # show the login code on screen, for testing only
+volumes:
+  zowada-data:

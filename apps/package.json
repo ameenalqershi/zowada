@@ -1,0 +1,28 @@
+{
+  "name": "zowada-apps",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev:customer": "vite --mode customer",
+    "dev:captain": "vite --mode captain",
+    "dev:admin": "vite --mode admin",
+    "check": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build --mode customer && vite build --mode captain && vite build --mode admin"
+  },
+  "dependencies": {
+    "@fontsource-variable/alexandria": "^5.3.1",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "@microsoft/signalr": "^11.0.0",
+    "@preact/signals": "^2.12.0",
+    "leaflet": "^1.9.4",
+    "lucide-preact": "^1.96.0",
+    "preact": "^10.29.8"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "@types/leaflet": "^1.9.23",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
