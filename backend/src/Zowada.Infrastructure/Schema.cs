@@ -89,6 +89,14 @@ public static class Schema
           Bytes INTEGER NOT NULL, Width INTEGER NOT NULL, Height INTEGER NOT NULL, CreatedAt INTEGER NOT NULL);
         CREATE INDEX IX_Media_Rest ON Media(RestaurantId, Id);
         """,
+        """
+        CREATE TABLE TopUps (Id INTEGER PRIMARY KEY AUTOINCREMENT, UserId INTEGER NOT NULL REFERENCES Users(Id), Provider TEXT NOT NULL, Amount INTEGER NOT NULL CHECK (Amount > 0),
+          Reference TEXT NOT NULL, ReceiptUrl TEXT, Status INTEGER NOT NULL DEFAULT 0, Reason TEXT, CreatedAt INTEGER NOT NULL, ReviewedAt INTEGER, ReviewedBy INTEGER);
+        CREATE INDEX IX_TopUps_User ON TopUps(UserId, Id);
+        CREATE INDEX IX_TopUps_Status ON TopUps(Status, Id);
+        -- One transfer can be claimed once, whoever sends it.
+        CREATE UNIQUE INDEX UX_TopUps_Ref ON TopUps(Provider, Reference) WHERE Status <> 2;
+        """,
     ];
 
     public static void Migrate(Database db)

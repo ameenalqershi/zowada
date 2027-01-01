@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'preact/hooks'
 import { Banknote, ChevronLeft, LifeBuoy, MessageCircle, Navigation, Phone, Power } from 'lucide-preact'
-import { amount, call, config, go, haptic, isActive, km, LABEL, me, navigateTo, OrderFull, plural, post, Status, toast, TONE, useBusy, useData } from '@shared/core'
+import { amount, call, config, go, haptic, isActive, km, LABEL, me, navigateTo, on, OrderFull, plural, post, Status, toast, TONE, useBusy, useData } from '@shared/core'
 import { ask, BellBtn, Btn, Food, In, Line, Load, MapView, Money, Page, Sheet, Skel, Switch, Tag, Thread } from '@shared/ui'
 import { Avatar } from '@shared/media'
 import { load, OfferInfo, state, failed, where } from './state'
@@ -39,7 +39,9 @@ function OfferCard({ o }: { o: OfferInfo }) {
 
 const NEXT: Partial<Record<Status, [Status, string]>> = { Ready: ['OnTheWay', 'استلمت الطلب من المطعم'], OnTheWay: ['Arrived', 'وصلت إلى العميل'], Arrived: ['Delivered', 'تسليم الطلب'] }
 export function Delivery({ id }: { id: number }) {
-  const q = useData<OrderFull>(`/orders/${id}`, ['order'], d => d.id === id); const [pin, setPin] = useState(''); const [ask4, setAsk4] = useState(false); const [busy, run] = useBusy(); const cap = state.value?.captain
+  const q = useData<OrderFull>(`/orders/${id}`, ['order'], d => d.id === id && d.captainId === me().id);
+  // Moved to another captain, or given back: this screen is no longer theirs.
+  useEffect(() => on('order', d => { if (d.id === id && d.captainId !== me().id) go('/', true) }), [id]); const [pin, setPin] = useState(''); const [ask4, setAsk4] = useState(false); const [busy, run] = useBusy(); const cap = state.value?.captain
   const step = (to: Status, p?: string) => run(async () => { await post(`/captain/orders/${id}/advance`, { to, pin: p }); haptic(); await Promise.all([q.reload(), load()]); if (to === 'Delivered') { setAsk4(false); toast('سُلّم الطلب، عمل ممتاز'); go('/', true) } })
   return <><Page dock title={q.data ? `الطلب ${q.data.number}` : 'الطلب'} backTo="/" right={<button class="ib pane" aria-label="الدعم" onClick={() => go(`/support?order=${id}`)}><LifeBuoy size={20} /></button>}><Load q={q}>{o => {
     const live = isActive(o.status); const toShop = o.status === 'Preparing' || o.status === 'Ready'; const [lat, lng] = toShop ? [o.restaurantLat, o.restaurantLng] : [o.lat, o.lng]

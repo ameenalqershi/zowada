@@ -22,6 +22,8 @@ public sealed class Database(Func<DbConnection> factory)
     public T Read<T>(Func<Session, T> work) { using var s = Open(); return work(s); }
 }
 
+public sealed record PageOf(List<Dictionary<string, object?>> Items, bool More);
+
 /// <summary>Small typed query helper: named parameters come from an anonymous object, rows map to properties by name.</summary>
 public sealed class Session(DbConnection connection) : IDisposable
 {
@@ -90,6 +92,17 @@ public sealed class Session(DbConnection connection) : IDisposable
             list.Add(d);
         }
         return list;
+    }
+
+    public const int PageSize = 30;
+    /// <summary>One page of rows, plus whether another page follows. The query must not contain its own LIMIT.</summary>
+    public PageOf Page(string sql, object args, int? page, Action<Dictionary<string, object?>>? each = null)
+    {
+        var rows = Rows($"{sql} LIMIT {PageSize + 1} OFFSET {Math.Clamp(page ?? 0, 0, 100000) * PageSize}", args);
+        var more = rows.Count > PageSize;
+        if (more) rows.RemoveAt(PageSize);
+        if (each is not null) rows.ForEach(each);
+        return new(rows, more);
     }
 
     /// <summary>Inserts every writable property except Id and returns the new id.</summary>

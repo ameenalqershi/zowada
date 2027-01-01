@@ -120,7 +120,7 @@ public sealed class AuthService(Database db, IOptionsMonitor<BearerTokenOptions>
     public TokenPair Login(string rawPhone, string password, string realm)
     {
         if (realm is not ("captain" or "staff")) throw new AppException("realm", "نوع الحساب غير معروف");
-        var phone = Text.Phone(rawPhone);
+        var phone = Text.LoginPhone(rawPhone);
         var u = db.Read(s => s.One<User>("SELECT * FROM Users WHERE Phone=@phone AND Realm=@realm", new { phone, realm }));
         var good = Hasher.VerifyHashedPassword(new User(), u?.PasswordHash ?? DummyHash, password ?? "") != PasswordVerificationResult.Failed;
         if (u is null || !good) throw new AppException("login", "رقم الجوال أو كلمة المرور غير صحيحة", 401);

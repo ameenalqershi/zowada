@@ -9,7 +9,7 @@ namespace Zowada.Api.Endpoints;
 public static partial class MediaEndpoints
 {
     public sealed record AvatarBody(string? Url);
-    private static readonly string[] Kinds = ["logo", "cover", "dish", "banner", "avatar"];
+    private static readonly string[] Kinds = ["logo", "cover", "dish", "banner", "avatar", "receipt"];
 
     [GeneratedRegex(@"^/(uploads/[0-9a-f]{32}|seed/[a-z0-9-]+)\.(jpg|png|webp)$")] private static partial Regex Known();
 
@@ -50,7 +50,7 @@ public static partial class MediaEndpoints
             var form = await req.ReadFormAsync(c.RequestAborted);
             var kind = form["kind"].ToString();
             Check.That(Kinds.Contains(kind), "نوع الصورة غير معروف");
-            if (kind != "avatar" && !me.IsStaff) throw AppException.Forbidden();
+            if (kind is not ("avatar" or "receipt") && !me.IsStaff) throw AppException.Forbidden();
             long? rid = long.TryParse(form["restaurantId"], out var r) && r > 0 ? r : null;
             if (me.Role == Role.Manager) rid = me.RestaurantId;
             var file = form.Files["file"]; var small = form.Files["thumb"];
@@ -63,13 +63,23 @@ public static partial class MediaEndpoints
             Check.That(Math.Min(w, h) >= 100, "الصورة صغيرة جدًا، اختر صورة أوضح"); Check.That(Math.Max(w, h) <= 6000, "أبعاد الصورة كبيرة جدًا");
             var tiny = small is null ? big : await Bytes(small);
             Check.That(ImageInfo.Read(tiny)?.Ext == ext, "النسخة المصغرة غير صالحة");
-            var m = new Media { Url = $"/uploads/{Guid.NewGuid():N}.{ext}", UserId = me.Id, RestaurantId = kind == "avatar" ? null : rid, Kind = kind, Bytes = big.Length, Width = w, Height = h, CreatedAt = Clock.Now };
-            var dir = AppPaths.Uploads(cfg);
+            var hidden = kind == "receipt";
+            var m = new Media { Url = $"{(hidden ? "/private" : "/uploads")}/{Guid.NewGuid():N}.{ext}", UserId = me.Id, RestaurantId = kind is "avatar" or "receipt" ? null : rid, Kind = kind, Bytes = big.Length, Width = w, Height = h, CreatedAt = Clock.Now };
+            var dir = hidden ? AppPaths.Private(cfg) : AppPaths.Uploads(cfg);
             await File.WriteAllBytesAsync(Path.Combine(dir, Path.GetFileName(m.Url)), big);
             await File.WriteAllBytesAsync(Path.Combine(dir, Path.GetFileName(Small(m.Url))), tiny);
             m.Id = db.Write(s => s.Insert("Media", m));
             return new { m.Id, m.Url, m.Width, m.Height, m.Bytes };
         }).RequireAuthorization().RequireRateLimiting("upload").DisableAntiforgery();
+
+        // Receipts show people's transfers, so they are never public: only their owner and the office can open one.
+        api.MapGet("/media/private/{name}", (string name, HttpContext c, Database db, IConfiguration cfg) =>
+        {
+            var me = c.Me(); var full = name.Replace("_t.", ".");
+            var m = db.Read(s => s.One<Media>("SELECT * FROM Media WHERE Url=@U AND Kind='receipt'", new { U = "/private/" + full }));
+            if (m is null || (!me.IsOffice && m.UserId != me.Id)) throw AppException.NotFound("الصورة");
+            return Results.File(Path.Combine(AppPaths.Private(cfg), Path.GetFileName(name)), name.EndsWith("png") ? "image/png" : name.EndsWith("webp") ? "image/webp" : "image/jpeg");
+        }).RequireAuthorization();
 
         api.MapPut("/me/avatar", (AvatarBody b, HttpContext c, Database db, IConfiguration cfg) => db.Write(s =>
         {
@@ -82,17 +92,17 @@ public static partial class MediaEndpoints
 
         // ---------- library: every picture a restaurant uploaded, ready to use again ----------
         var staff = api.MapGroup("/admin/media").RequireAuthorization().Only(Role.Admin, Role.Support, Role.Manager);
-        staff.MapGet("", (long? restaurantId, HttpContext c, Database db) =>
+        staff.MapGet("", (long? restaurantId, string? kind, int? page, HttpContext c, Database db) =>
         {
             var me = c.Me(); var rid = me.Role == Role.Manager ? me.RestaurantId ?? -1 : restaurantId ?? 0;
-            return db.Read(s => s.Rows($"SELECT m.*, {Used} AS InUse FROM Media m WHERE m.Kind<>'avatar' AND (@rid=0 OR m.RestaurantId=@rid) ORDER BY m.Id DESC LIMIT 200", new { rid }));
+            return db.Read(s => s.Page($"SELECT m.*, {Used} AS InUse FROM Media m WHERE m.Kind NOT IN ('avatar','receipt') AND (@rid=0 OR m.RestaurantId=@rid) AND (@k='' OR m.Kind=@k) ORDER BY m.Id DESC", new { rid, k = kind ?? "" }, page));
         });
         staff.MapDelete("/{id:long}", (long id, HttpContext c, Database db, IConfiguration cfg) =>
         {
             var me = c.Me();
             var url = db.Write(s =>
             {
-                var m = s.One<Media>("SELECT * FROM Media WHERE Id=@id AND Kind<>'avatar'", new { id }) ?? throw AppException.NotFound("الصورة");
+                var m = s.One<Media>("SELECT * FROM Media WHERE Id=@id AND Kind NOT IN ('avatar','receipt')", new { id }) ?? throw AppException.NotFound("الصورة");
                 if (me.Role == Role.Manager && m.RestaurantId != me.RestaurantId) throw AppException.Forbidden();
                 Check.That(s.Scalar<long>($"SELECT {Used} FROM Media m WHERE m.Id=@id", new { id }) == 0, "الصورة مستخدمة الآن، أزلها من مكانها أولًا");
                 s.Exec("DELETE FROM Media WHERE Id=@id", new { id });

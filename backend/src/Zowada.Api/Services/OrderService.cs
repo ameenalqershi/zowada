@@ -30,7 +30,7 @@ public sealed class OrderService(Database db, SettingsService settings, Live liv
         var r = s.One<Restaurant>("SELECT * FROM Restaurants WHERE Id=@RestaurantId AND IsActive=1", new { q.RestaurantId }) ?? throw AppException.NotFound("المطعم");
         if (q.Lines is null || q.Lines.Count == 0) throw new AppException("empty", "السلة فارغة");
         if (q.Lines.Count > 60) throw new AppException("lines", "عدد الأصناف كبير جدًا");
-        if (q.Tip is < 0 or > 100000) throw new AppException("tip", "قيمة الإكرامية غير صحيحة");
+        if (q.Tip is < 0 or > 1000000) throw new AppException("tip", "قيمة الإكرامية غير صحيحة");
         var items = new List<OrderItem>();
         foreach (var l in q.Lines)
         {
@@ -94,7 +94,7 @@ public sealed class OrderService(Database db, SettingsService settings, Live liv
             if (p.Address is null) throw new AppException("address", "اختر عنوان التوصيل");
             if (p.DistanceM > cfg.MaxRadiusKm * 1000) throw new AppException("range", "العنوان خارج نطاق توصيل هذا المطعم");
             if (p.CouponError is not null) throw new AppException("coupon", p.CouponError);
-            if (p.Quote.Subtotal < p.R.MinOrder) throw new AppException("minimum", $"الحد الأدنى للطلب {p.R.MinOrder / 100m:0.##} {cfg.Currency}");
+            if (p.Quote.Subtotal < p.R.MinOrder) throw new AppException("minimum", $"الحد الأدنى للطلب {p.R.MinOrder / 100m:#,0.##} {cfg.Currency}");
             var o = new Order
             {
                 RequestId = q.RequestId, Number = "", CustomerId = customerId, RestaurantId = p.R.Id, Status = OrderStatus.Placed, Payment = q.Payment,
@@ -116,7 +116,7 @@ public sealed class OrderService(Database db, SettingsService settings, Live liv
         if (fresh)
         {
             live.OrderChanged(o);
-            live.NotifyStaff($"طلب جديد {o.Number}", $"بقيمة {o.Total / 100m:0.00} {cfg.Currency}", "order", o.Id, o.RestaurantId);
+            live.NotifyStaff($"طلب جديد {o.Number}", $"بقيمة {o.Total / 100m:#,0.##} {cfg.Currency}", "order", o.Id, o.RestaurantId);
         }
         return new { o.Id, o.Number };
     }
@@ -317,6 +317,8 @@ public sealed class OrderService(Database db, SettingsService settings, Live liv
         rows.ForEach(Names);
         return rows;
     }
+
+    public PageOf Page(string where, object args, int? page) => db.Read(s => s.Page($"{ListSql} WHERE {where} ORDER BY o.Id DESC", args, page, Names));
 
     public object Detail(long id, Me me)
     {

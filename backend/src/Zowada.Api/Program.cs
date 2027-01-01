@@ -88,6 +88,7 @@ api.MapCaptain();
 api.MapAdmin();
 api.MapMedia();
 api.MapBanners();
+api.MapTopUps();
 // A machine-readable list of every endpoint and who may call it.
 api.MapGet("/routes", (EndpointDataSource src) => src.Endpoints.OfType<RouteEndpoint>().Where(e => e.RoutePattern.RawText?.StartsWith("/api") == true)
     .Select(e => new { method = e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods.FirstOrDefault(), path = e.RoutePattern.RawText, roles = e.Metadata.GetMetadata<RolesMeta>()?.Roles, auth = e.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>() is not null })

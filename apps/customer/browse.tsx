@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { ArrowRight, ChevronDown, Clock3, Flame, Heart, MapPin, Plus, Search, SlidersHorizontal, Star } from 'lucide-preact'
 import { Ad, AdCard, Pic } from '@shared/media'
-import { amount, back, del, get, go, haptic, isActive, Item, km, LABEL, OrderRow, post, put, query, Shop, toast, useData } from '@shared/core'
-import { ask, BellBtn, Btn, Empty, Food, In, Load, Money, Page, Rate, Seg, Sheet, Skel, Step, Tag, Thread, tint } from '@shared/ui'
+import { amount, back, date, del, get, go, haptic, Item, km, LABEL, OrderRow, post, put, query, Shop, toast, useData, usePages } from '@shared/core'
+import { ask, BellBtn, Btn, Empty, Food, In, Load, Money, More, Page, Rate, Seg, Sheet, Skel, Step, Tag, Thread, tint } from '@shared/ui'
 import { add, address, addresses, at, cart, choose, count, lineOf, priceOf, total } from './state'
 
 interface Dish { id: number; restaurantId: number; name: string; price: number; oldPrice: number; icon: string; imageUrl?: string; restaurantName: string }
@@ -35,8 +35,8 @@ function Ads({ ads }: { ads: Ad[] }) {
 }
 
 export function Home() {
-  const ready = addresses.value !== null; const q = useData<HomeData>(ready ? `/home?${at()}` : null); const orders = useData<OrderRow[]>('/orders', ['order'])
-  const [pick, setPick] = useState(false); const now = orders.data?.find(o => isActive(o.status))
+  const ready = addresses.value !== null; const q = useData<HomeData>(ready ? `/home?${at()}` : null); const orders = useData<{ items: OrderRow[] }>('/orders?active=true', ['order'])
+  const [pick, setPick] = useState(false); const now = orders.data?.items[0]
   return <Page tabs>
     <header class="top"><button class="row grow tap" onClick={() => addresses.value?.length ? setPick(true) : go('/address/0')}><span class="ib pane acc"><MapPin size={20} /></span><span class="grow"><span class="mut xs">التوصيل إلى</span><span class="row b" style="gap:4px;line-height:1.3"><span class="clip">{address.value ? address.value.label + '، ' + address.value.line : 'أضف عنوانك'}</span><ChevronDown size={16} style="flex:none" /></span></span></button><BellBtn /></header>
     <button class="card row mut" style="padding:0 16px;height:54px;border-radius:18px;margin-bottom:16px" onClick={() => go('/browse?focus=1')}><Search size={20} />ابحث عن طبق أو مطعم</button>
@@ -52,16 +52,16 @@ export function Home() {
 }
 
 export function Browse() {
-  const [t, setT] = useState(''); const [cat, setCat] = useState(Number(query('cat')) || 0); const [sort, setSort] = useState<'best' | 'fast' | 'near' | 'fee'>('best'); const [only, setOnly] = useState(false); const [filter, setFilter] = useState(false)
+  const [t, setT] = useState(''); const [cat, setCat] = useState(Number(query('cat')) || 0); const [sort, setSort] = useState<'best' | 'fast' | 'near' | 'fee'>('best'); const [only, setOnly] = useState(false); const [filter, setFilter] = useState(false); const [show, setShow] = useState(8); useEffect(() => setShow(8), [cat, sort, only])
   const q = useData<HomeData>(addresses.value ? `/home?${at()}` : null); const [found, setFound] = useState<{ restaurants: Shop[]; items: Dish[] } | null>(null); const inp = useRef<HTMLDivElement>(null)
   useEffect(() => { if (query('focus')) inp.current?.querySelector('input')?.focus() }, [])
   useEffect(() => { if (t.trim().length < 2) { setFound(null); return } let live = true; const h = setTimeout(() => get<any>(`/search?q=${encodeURIComponent(t)}&${at()}`).then(r => live && setFound(r)).catch(e => toast(e.message, 'bad')), 260); return () => { live = false; clearTimeout(h) } }, [t])
   const by = { best: (a: Shop, b: Shop) => b.rating - a.rating, fast: (a: Shop, b: Shop) => a.etaMinutes - b.etaMinutes, near: (a: Shop, b: Shop) => (a.distanceM ?? 0) - (b.distanceM ?? 0), fee: (a: Shop, b: Shop) => a.deliveryFee - b.deliveryFee }
   return <Page title="المطاعم" backTo="/" right={<button class={'ib pane' + (only || sort !== 'best' ? ' on' : '')} aria-label="ترتيب وتصفية" onClick={() => setFilter(true)}><SlidersHorizontal size={20} /></button>}>
-    <div class="stack"><div ref={inp}><In v={t} set={setT} type="search" placeholder="برجر، كبسة، قهوة" aria-label="بحث" /></div>
+    <div class="stack"><div ref={inp}><In v={t} set={setT} type="search" placeholder="سلتة، مندي، شاورما" aria-label="بحث" /></div>
       <Load q={q}>{d => found ? <>{found.items.length > 0 && <div class="card flush list">{found.items.map(i => <button key={i.id} onClick={() => go(`/restaurant/${i.restaurantId}?item=${i.id}`)}><Food icon={i.icon} img={i.imageUrl} size={48} /><span class="grow"><span class="b">{i.name}</span><span class="mut sm" style="display:block">{i.restaurantName}</span></span><Money v={i.price} /></button>)}</div>}{found.restaurants.map(r => <ShopCard key={r.id} r={r} />)}{!found.items.length && !found.restaurants.length && <Empty icon="search" title={`لا نتائج عن «${t.trim()}»`} text="جرّب اسمًا أقصر أو تصنيفًا آخر" />}</>
         : <><div class="hs"><button class={'chip' + (!cat ? ' on' : '')} onClick={() => setCat(0)}>الكل</button>{d.categories.map(c => <button key={c.id} class={'chip' + (cat === c.id ? ' on' : '')} onClick={() => setCat(c.id)}>{c.name}</button>)}</div>
-          {(() => { const l = d.restaurants.filter(r => (!cat || r.categoryId === cat) && (!only || (r.isOpen && r.inRange))).sort(by[sort]); return l.length ? l.map(r => <ShopCard key={r.id} r={r} />) : <Empty icon="shop" title="لا مطاعم هنا الآن" text="غيّر التصنيف أو أزل التصفية" /> })()}</>}</Load></div>
+          {(() => { const l = d.restaurants.filter(r => (!cat || r.categoryId === cat) && (!only || (r.isOpen && r.inRange))).sort(by[sort]); return l.length ? <>{l.slice(0, show).map(r => <ShopCard key={r.id} r={r} />)}{l.length > show && <Btn full kind="" onClick={() => setShow(show + 8)}>عرض المزيد ({l.length - show})</Btn>}</> : <Empty icon="shop" title="لا مطاعم هنا الآن" text="غيّر التصنيف أو أزل التصفية" /> })()}</>}</Load></div>
     {filter && <Sheet title="ترتيب وتصفية" close={() => setFilter(false)} foot={<Btn full onClick={() => setFilter(false)}>عرض المطاعم</Btn>}><div class="stack"><Seg value={sort} set={setSort} items={[['best', 'الأعلى تقييمًا'], ['fast', 'الأسرع'], ['near', 'الأقرب'], ['fee', 'أقل رسومًا']]} /><button class={'chip' + (only ? ' on' : '')} style="justify-self:start" onClick={() => setOnly(!only)}>المفتوح والمتاح لعنواني فقط</button></div></Sheet>}
   </Page>
 }
@@ -85,12 +85,16 @@ function ItemSheet({ i, shop, close }: { i: Item; shop: Shop; close: () => void 
   </Sheet>
 }
 
+function ShopReviews({ id }: { id: number }) {
+  const q = usePages<{ id: number; foodStars: number; comment: string; createdAt: number; name: string }>(`/restaurants/${id}/reviews`)
+  return <><Load q={q}>{d => d.length ? <div class="card flush list">{d.map(v => <div key={v.id}><span class="grow stack s"><span class="row between"><span class="b">{v.name}</span><Rate v={v.foodStars} /></span><span class="mut sm">{v.comment}</span><span class="mut xs">{date(v.createdAt)}</span></span></div>)}</div> : <Empty icon="star" title="لا تقييمات مكتوبة بعد" text="اطلب وكن أول من يكتب رأيه" />}</Load><More q={q} /></>
+}
 export function Restaurant({ id }: { id: number }) {
-  const q = useData<{ restaurant: Shop; address: string; sections: { id: number; name: string }[]; items: Item[]; reviews: { foodStars: number; comment: string; createdAt: number; name: string }[] }>(addresses.value ? `/restaurants/${id}?${at()}` : null)
+  const q = useData<{ restaurant: Shop; address: string; sections: { id: number; name: string }[]; items: Item[]}>(addresses.value ? `/restaurants/${id}?${at()}` : null)
   const [item, setItem] = useState<Item | null>(null); const [tab, setTab] = useState<'menu' | 'reviews'>('menu'); const sec = useRef<Record<number, HTMLElement | null>>({})
   useEffect(() => { const w = Number(query('item')); const f = q.data?.items.find(i => i.id === w); if (f) setItem(f) }, [q.data?.restaurant.id])
   const mine = cart.value?.restaurantId === id && count.value > 0; const [cur, setCur] = useState(0); const root = useRef<HTMLDivElement>(null)
-  const spy = () => { const top = root.current!.closest('.page')!.getBoundingClientRect().top + 130; let c = 0; for (const s of q.data!.sections) if ((sec.current[s.id]?.getBoundingClientRect().top ?? 1e9) <= top) c = s.id; if (c !== cur) setCur(c) }
+  const spy = () => { const top = root.current!.closest('.page')!.getBoundingClientRect().top + 130; let c = 0; for (const s of q.data!.sections) if ((sec.current[s.id]?.getBoundingClientRect().top ?? 1e9) <= top) c = s.id; const pg = root.current!.closest('.page')!; const l = q.data!.sections.filter(s => sec.current[s.id]); if (c && l.length && pg.scrollTop + pg.clientHeight >= pg.scrollHeight - 4) c = l[l.length - 1].id; if (c !== cur) setCur(c) }
   useEffect(() => { const p = root.current?.closest('.page'); if (!p) return; p.addEventListener('scroll', spy, { passive: true }); return () => p.removeEventListener('scroll', spy) })
   return <><Page dock={mine}><Load q={q} skel={<div style="padding-top:60px"><Skel n={4} h={130} /></div>}>{d => { const r = d.restaurant; const hot = d.items.filter(i => i.isPopular && i.isAvailable); return <div ref={root}>
       <span class="bleed" style={{ background: `radial-gradient(circle at 50% 40%, ${r.color}99, ${r.color})` }}>{r.coverUrl ? <Pic u={r.coverUrl} /> : <span style="position:absolute;inset:0;display:grid;place-items:center"><Food icon={r.icon} size={150} /></span>}</span>
@@ -102,7 +106,7 @@ export function Restaurant({ id }: { id: number }) {
       {tab === 'menu' ? <>{hot.length > 1 && <section><h2 style="margin-bottom:8px">يحبها الزبائن</h2><div class="hs">{hot.map(i => <button key={i.id} class="card" style="width:168px;padding:0;overflow:hidden" onClick={() => setItem(i)}><span style={{ display: 'grid', placeItems: 'center', height: 124, position: 'relative', background: tint(r.color, .13) }}>{i.imageUrl ? <Pic u={i.imageUrl} /> : <Food icon={i.icon} size={98} />}</span><span class="stack s" style="padding:10px 13px 13px;gap:2px"><h3 class="clip">{i.name}</h3><span class="b"><Money v={i.price} /></span></span></button>)}</div></section>}
         {d.sections.length > 1 && <div class={'sticky' + (cur ? ' pane' : '')}><div class="hs">{d.sections.map(s => <button key={s.id} class={'chip' + (cur === s.id ? ' on' : '')} onClick={() => sec.current[s.id]?.scrollIntoView({ behavior: 'smooth', block: 'start' })}>{s.name}</button>)}</div></div>}
         {d.sections.map(s => { const l = d.items.filter(i => i.sectionId === s.id); return l.length > 0 && <section key={s.id} ref={e => { sec.current[s.id] = e }} class="stack" style="scroll-margin-top:calc(var(--sat) + 68px);margin-bottom:10px"><h2>{s.name}</h2>{l.map(i => <button key={i.id} class="card row" style={{ opacity: i.isAvailable ? 1 : .55, gap: 14, padding: 12 }} onClick={() => setItem(i)}><span class="grow stack s"><h3>{i.name}</h3><span class="mut sm clip2">{i.description}</span><span class="row"><span class="b"><Money v={i.price} /></span>{i.oldPrice > 0 && <s class="xs num">{amount(i.oldPrice)}</s>}{!i.isAvailable && <Tag tone="bad">نفد</Tag>}</span></span><span style="position:relative;flex:none"><span class="well" style={{ width: 106, height: 98, position: 'relative', overflow: 'hidden', background: tint(r.color, .12) }}>{i.imageUrl ? <Pic u={i.imageUrl} /> : <Food icon={i.icon} size={82} />}</span>{i.isAvailable && r.isOpen && <span class="logo" style="position:absolute;bottom:-5px;inset-inline-start:-7px;width:32px;height:32px;border-radius:12px;background:rgb(var(--a));color:var(--on)" aria-hidden="true"><Plus size={18} /></span>}</span></button>)}</section> })}</>
-        : d.reviews.length ? <div class="card flush list">{d.reviews.map((v, k) => <div key={k}><span class="grow stack s"><span class="row between"><span class="b">{v.name}</span><Rate v={v.foodStars} /></span><span class="mut sm">{v.comment}</span></span></div>)}</div> : <Empty icon="star" title="لا تقييمات مكتوبة بعد" text="اطلب وكن أول من يكتب رأيه" />}
+        : <ShopReviews id={id} />}
     </div></div> }}</Load></Page>
     {mine && <div class="dockbar pane"><Btn full onClick={() => go('/cart')}><span class="grow" style="text-align:start">عرض السلة ({count.value})</span><Money v={total.value} /></Btn></div>}
     {item && q.data && <ItemSheet i={item} shop={q.data.restaurant} close={() => setItem(null)} />}</>

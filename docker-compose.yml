@@ -5,7 +5,7 @@ services:
     volumes: ["zowada-data:/data"]
     restart: unless-stopped
     environment:
-      Admin__Phone: "0500000000"
+      Admin__Phone: "770000000"
       Admin__Password: "${ADMIN_PASSWORD:?set ADMIN_PASSWORD}"
       Sms__WebhookUrl: "${SMS_WEBHOOK_URL:-}"
       # Seed__Demo: "true"        # demo city

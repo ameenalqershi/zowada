@@ -6,7 +6,7 @@ import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { ArrowRight, Bell, Check, ChevronLeft, CircleAlert, ChefHat, House, Info, LifeBuoy, LocateFixed, Minus, Moon, PackageCheck, Plus, Send, Star, Sun, Trash2, Wifi, X, Bike, Store } from 'lucide-preact'
 import icons from './food.json'
-import { amount, ago, ApiError, back, config, connectServer, date, discover, get, go, haptic, live, loadConfig, loadUnread, locate, match, me, media, native, on, online, overlays, post, route, server, session, setSession, setTheme, Status, stopLive, theme, thumb, time, toast, toasts, unread, useBusy, useData } from './core'
+import { amount, ago, ApiError, back, config, connectServer, date, discover, get, go, haptic, live, loadConfig, loadUnread, locate, match, me, media, native, on, online, overlays, post, route, server, session, setSession, setTheme, Status, stopLive, theme, thumb, time, toast, toasts, unread, useBusy, useData, usePages } from './core'
 import './theme.css'
 
 type Kids = { children?: ComponentChildren }
@@ -45,6 +45,8 @@ export function Load<T>({ q, children, skel }: { q: { data: T | null; error: str
   if (q.error) return <div class="card stack c" style="justify-items:center;padding:28px"><CircleAlert class="bad" /><p>{q.error}</p><Btn kind="" small onClick={q.reload}>إعادة المحاولة</Btn></div>
   return <>{skel ?? <Skel />}</>
 }
+/** The end of a paged list: how many are shown, and the button for the next page while there is one. */
+export const More = ({ q }: { q: { more: boolean; busy: boolean; next: () => void; data: unknown[] | null } }) => q.more ? <Btn full kind="" busy={q.busy} onClick={q.next}>عرض المزيد</Btn> : (q.data?.length ?? 0) > 30 ? <p class="mut sm c">هذا كل شيء، {q.data!.length}</p> : null
 export const Page = ({ children, tabs, dock, title, right, backTo }: Kids & { tabs?: boolean; dock?: boolean; title?: ComponentChildren; right?: ComponentChildren; backTo?: string }) => <div class={'page' + (tabs ? ' tabs' : dock ? ' dock' : '')}>{title !== undefined && <header class="top">{backTo !== undefined && <button class="ib pane" aria-label="رجوع" onClick={() => back(backTo)}><ArrowRight size={21} /></button>}<h1 class="grow clip">{title}</h1>{right}</header>}{children}</div>
 export const Go = ({ icon, title, sub, onClick, end }: { icon: ComponentChildren; title: string; sub?: ComponentChildren; onClick?: () => void; end?: ComponentChildren }) => <button type="button" onClick={onClick}><span class="acc" style="display:grid">{icon}</span><span class="grow"><span class="b" style="display:block">{title}</span>{sub && <span class="mut sm">{sub}</span>}</span>{end ?? <ChevronLeft size={18} class="mut" />}</button>
 export const BellBtn = () => <button class="ib pane" aria-label="الإشعارات" onClick={() => go('/notifications')}><Bell size={20} />{unread.value > 0 && <span class="dot" />}</button>
@@ -82,12 +84,14 @@ export function Thread({ status }: { status: Status }) {
 // ---------- map ----------
 export interface Pin { id: string; lat: number; lng: number; icon: string; off?: boolean; tap?: () => void }
 export function MapView({ pins = [], height = 230, line, center, onMove, fitKey, frame = true }: { pins?: Pin[]; height?: number | string; line?: [number, number][]; center?: [number, number]; onMove?: (lat: number, lng: number) => void; fitKey?: unknown; frame?: boolean }) {
-  const el = useRef<HTMLDivElement>(null); const map = useRef<L.Map>(); const marks = useRef(new Map<string, L.Marker>()); const route = useRef<L.Polyline>()
+  const el = useRef<HTMLDivElement>(null); const map = useRef<L.Map>(); const marks = useRef(new Map<string, L.Marker>()); const route = useRef<L.Polyline>(); const moved = useRef(onMove); moved.current = onMove
   useEffect(() => {
     const c = config.value; const m = map.current = L.map(el.current!, { zoomControl: false, attributionControl: !!c.mapAttribution }).setView(center ?? [c.centerLat, c.centerLng], onMove ? 16 : 13)
     m.attributionControl?.setPrefix(false)
     if (c.mapTileUrl) L.tileLayer(c.mapTileUrl, { maxZoom: 19, attribution: c.mapAttribution, crossOrigin: true }).addTo(m)
-    if (onMove) m.on('moveend', () => { const p = m.getCenter(); onMove(p.lat, p.lng) })
+    // Only a person's own move counts: the map also reports moves while it is being laid out.
+    let touched = false; const touch = () => { touched = true }; for (const e of ['pointerdown', 'wheel', 'keydown']) el.current!.addEventListener(e, touch, { passive: true })
+    if (onMove) m.on('moveend', () => { if (!touched) return; const p = m.getCenter(); moved.current!(p.lat, p.lng) })
     const ro = new ResizeObserver(() => m.invalidateSize()); ro.observe(el.current!)
     return () => { ro.disconnect(); m.remove(); marks.current.clear(); route.current = undefined }
   }, [])
@@ -123,11 +127,11 @@ export function Bars({ data, fmt, empty }: { data: { label: string; v: number; t
 }
 
 // ---------- shared screens ----------
-const KIND: Record<string, string> = { order: 'box', chat: 'headset', wallet: 'wallet', offer: 'gift', ticket: 'headset', captain: 'scooter', info: 'bell', ad: 'gift' }
+const KIND: Record<string, string> = { order: 'box', chat: 'headset', wallet: 'wallet', offer: 'gift', ticket: 'headset', captain: 'scooter', info: 'bell', ad: 'gift', topup: 'money' }
 export function Notifications({ to }: { to: (n: { kind: string; refId?: number }) => string | null }) {
-  const q = useData<{ items: { id: number; title: string; body: string; kind: string; refId?: number; isRead: boolean; createdAt: number }[] }>('/me/notifications', ['notify'])
+  const q = usePages<{ id: number; title: string; body: string; kind: string; refId?: number; isRead: number; createdAt: number }>('/me/notifications', ['notify'], r => r.page)
   useEffect(() => { if (q.data) post('/me/notifications/read').then(() => { unread.value = 0 }).catch(() => { }) }, [q.data])
-  return <Page title="الإشعارات" backTo="/"><Load q={q}>{d => d.items.length ? <div class="card flush list">{d.items.map(n => { const t = to(n); return <button key={n.id} onClick={() => t && go(t)}><Food icon={KIND[n.kind] ?? 'bell'} size={34} /><span class="grow"><span class="b" style="display:block">{n.title}</span><span class="mut sm">{n.body}</span></span><span class="mut xs">{ago(n.createdAt)}</span></button> })}</div> : <Empty icon="bell" title="لا إشعارات بعد" text="ستصلك هنا تحديثات الطلبات" />}</Load></Page>
+  return <Page title="الإشعارات" backTo="/"><Load q={q}>{d => d.length ? <div class="stack"><div class="card flush list">{d.map(n => { const t = to(n); return <button key={n.id} onClick={() => t && go(t)}><Food icon={KIND[n.kind] ?? 'bell'} size={34} /><span class="grow"><span class="b" style="display:block">{n.title}</span><span class="mut sm">{n.body}</span></span><span class="mut xs" style="flex:none">{ago(n.createdAt)}</span></button> })}</div><More q={q} /></div> : <Empty icon="bell" title="لا إشعارات بعد" text="ستصلك هنا تحديثات الطلبات" />}</Load></Page>
 }
 export function Bubbles({ items, send, off, height = 'calc(100% - 68px)' }: { items: { id: number; mine: boolean; name: string; body: string; at: number }[]; send?: (t: string) => Promise<unknown>; off?: string; height?: string }) {
   const [t, setT] = useState(''); const [busy, run] = useBusy(); const end = useRef<HTMLDivElement>(null)
@@ -141,9 +145,9 @@ export function Chat({ id, quick = [] }: { id: number; quick?: string[] }) {
   return <Page title={`محادثة الطلب ${10000 + id}`} backTo={`/order/${id}`}><Load q={q}>{d => <><Bubbles items={d.map(m => ({ id: m.id, mine: m.senderId === me().id, name: m.senderName, body: m.body, at: m.createdAt }))} send={send} height={quick.length && !d.length ? 'calc(100% - 126px)' : undefined} />{!d.length && quick.length > 0 && <div class="hs" style="margin-top:12px">{quick.map(t => <button key={t} class="chip" onClick={() => run(() => send(t))}>{t}</button>)}</div>}</>}</Load></Page>
 }
 export function Support() {
-  const q = useData<{ id: number; subject: string; status: string; updatedAt: number }[]>('/tickets', ['notify']); const oid = Number(new URLSearchParams(route.value.split('?')[1] ?? '').get('order')) || null
+  const q = usePages<{ id: number; subject: string; status: string; updatedAt: number }>('/tickets', ['notify']); const oid = Number(new URLSearchParams(route.value.split('?')[1] ?? '').get('order')) || null
   const [open, setOpen] = useState(!!oid); const [s, setS] = useState(oid ? `مشكلة في الطلب ${10000 + oid}` : ''); const [b, setB] = useState(''); const [busy, run] = useBusy()
-  return <Page title="الدعم" backTo="/"><div class="stack"><Btn full onClick={() => setOpen(true)}><LifeBuoy size={19} />تذكرة جديدة</Btn><Load q={q}>{d => d.length ? <div class="card flush list">{d.map(t => <Go key={t.id} icon={<Food icon="headset" size={32} />} title={t.subject} sub={ago(t.updatedAt)} onClick={() => go(`/ticket/${t.id}`)} end={<Tag tone={t.status === 'Answered' ? 'ok' : t.status === 'Open' ? 'warn' : ''}>{t.status === 'Answered' ? 'تم الرد' : t.status === 'Open' ? 'بانتظار الرد' : 'مغلقة'}</Tag>} />)}</div> : <Empty icon="headset" title="كيف نساعدك؟" text="اكتب لنا المشكلة ونرد عليك هنا" />}</Load></div>
+  return <Page title="الدعم" backTo="/"><div class="stack"><Btn full onClick={() => setOpen(true)}><LifeBuoy size={19} />تذكرة جديدة</Btn><Load q={q}>{d => d.length ? <div class="card flush list">{d.map(t => <Go key={t.id} icon={<Food icon="headset" size={32} />} title={t.subject} sub={ago(t.updatedAt)} onClick={() => go(`/ticket/${t.id}`)} end={<Tag tone={t.status === 'Answered' ? 'ok' : t.status === 'Open' ? 'warn' : ''}>{t.status === 'Answered' ? 'تم الرد' : t.status === 'Open' ? 'بانتظار الرد' : 'مغلقة'}</Tag>} />)}</div> : <Empty icon="headset" title="كيف نساعدك؟" text="اكتب لنا المشكلة ونرد عليك هنا" />}</Load><More q={q} /></div>
     {open && <Sheet title="تذكرة جديدة" close={() => setOpen(false)} foot={<Btn full busy={busy} onClick={() => run(async () => { const r = await post('/tickets', { subject: s, body: b, orderId: oid }); setOpen(false); go(`/ticket/${r.id}`) })}>إرسال التذكرة</Btn>}><div class="stack"><Field label="عنوان المشكلة"><In v={s} set={setS} maxLength={100} /></Field><Field label="التفاصيل"><textarea class="in" value={b} maxLength={1000} onInput={e => setB((e.target as HTMLTextAreaElement).value)} /></Field></div></Sheet>}</Page>
 }
 export function TicketPage({ id, staff }: { id: number; staff?: boolean }) {

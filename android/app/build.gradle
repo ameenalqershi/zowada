@@ -4,7 +4,7 @@ plugins { id 'com.android.application' }
 android {
     namespace 'com.zowada.app'
     compileSdk 35
-    defaultConfig { minSdk 24; targetSdk 35; versionCode 2; versionName '1.1.0' }
+    defaultConfig { minSdk 24; targetSdk 35; versionCode 3; versionName '1.2.0' }
     // The key is not in the repository: build-apk.sh makes a test one, or put yours here. Without it, release builds are unsigned.
     def key = file('../keystore/demo.jks')
     def pass = System.getenv('KEYSTORE_PASS') ?: 'zowada-demo'

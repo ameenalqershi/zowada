@@ -75,7 +75,7 @@ public static class CaptainEndpoints
         g.MapPost("/offers/{id:long}/reject", (long id, HttpContext c, OrderService os) => os.RejectOffer(id, c.Me().Id));
         g.MapPost("/orders/{id:long}/advance", (long id, AdvanceBody b, HttpContext c, OrderService os) => os.ChangeStatus(id, b.To, c.Me(), null, b.Pin));
         g.MapPost("/orders/{id:long}/release", (long id, HttpContext c, OrderService os) => os.Release(id, c.Me().Id));
-        g.MapGet("/history", (HttpContext c, OrderService os) => os.List("o.CaptainId=@Id AND o.Status IN (5,6)", new { c.Me().Id }, 60));
+        g.MapGet("/history", (HttpContext c, int? page, OrderService os) => os.Page("o.CaptainId=@Id AND o.Status IN (5,6)", new { c.Me().Id }, page));
 
         g.MapGet("/earnings", (HttpContext c, Database db, SettingsService st) => db.Read(s =>
         {
@@ -84,9 +84,9 @@ public static class CaptainEndpoints
             return new
             {
                 days = Enumerable.Range(0, 7).Select(i => { var start = from + i * 86400000L; var k = (start + off) / 86400000; return new { at = start, count = days.TryGetValue(k, out var r) ? r["count"] : 0L, earned = r is null ? 0L : r["earned"] }; }),
-                captain = s.One<Captain>("SELECT * FROM Captains WHERE UserId=@id", new { id }),
-                ledger = s.Rows("SELECT Id,Kind,Amount,Note,CreatedAt FROM CaptainLedger WHERE CaptainId=@id ORDER BY Id DESC LIMIT 60", new { id })
+                captain = s.One<Captain>("SELECT * FROM Captains WHERE UserId=@id", new { id })
             };
         }));
+        g.MapGet("/ledger", (HttpContext c, int? page, Database db) => db.Read(s => s.Page("SELECT Id,Kind,Amount,Note,CreatedAt FROM CaptainLedger WHERE CaptainId=@Id ORDER BY CreatedAt DESC, Id DESC", new { c.Me().Id }, page)));
     }
 }

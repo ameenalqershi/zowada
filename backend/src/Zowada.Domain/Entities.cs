@@ -255,6 +255,24 @@ public sealed class Media
     public long CreatedAt { get; set; }
 }
 
+public enum TopUpStatus { Pending, Approved, Rejected }
+
+/// <summary>A transfer the customer made through a bank or an e-wallet, waiting for someone to match it with the account.</summary>
+public sealed class TopUp
+{
+    public long Id { get; set; }
+    public long UserId { get; set; }
+    public string Provider { get; set; } = "";
+    public long Amount { get; set; }
+    public string Reference { get; set; } = "";
+    public string? ReceiptUrl { get; set; }
+    public TopUpStatus Status { get; set; }
+    public string? Reason { get; set; }
+    public long CreatedAt { get; set; }
+    public long? ReviewedAt { get; set; }
+    public long? ReviewedBy { get; set; }
+}
+
 public sealed class Notification
 {
     public long Id { get; set; }

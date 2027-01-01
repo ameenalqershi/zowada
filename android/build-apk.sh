@@ -22,7 +22,7 @@ for APP in customer captain admin; do
   cp -r "$WEB/$APP/." "$B/assets/www/"
   python3 tools/merge_manifest.py app/src/main/AndroidManifest.xml app/src/$APP/AndroidManifest.xml "$B/AndroidManifest.xml"
   aapt package -f -m -J "$B/gen" --custom-package com.zowada.app --rename-manifest-package "com.zowada.$APP" \
-    --min-sdk-version 24 --target-sdk-version 35 --version-code 2 --version-name 1.1.0 \
+    --min-sdk-version 24 --target-sdk-version 35 --version-code 3 --version-name 1.2.0 \
     -M "$B/AndroidManifest.xml" -S app/src/$APP/res -S app/src/main/res -A "$B/assets" -0 webp -0 woff2 -I "$RES" -F "$B/app.apk" --auto-add-overlay
   javac -nowarn --release 8 -cp "$SDK" -d "$B/stubs" tools/stubs/android/webkit/*.java 2>/dev/null
   javac -nowarn -Xlint:-options -source 8 -target 8 -bootclasspath "$SDK" -cp "$B/stubs" -d "$B/classes" $(find app/src/main/java "$B/gen" -name '*.java') 2>&1 | grep -v '^Note' || true

@@ -62,30 +62,30 @@ public static class Geo
         double.IsFinite(lat) && double.IsFinite(lng) && Math.Abs(lat) <= 90 && Math.Abs(lng) <= 180 && (lat != 0 || lng != 0);
 }
 
-public sealed record Tariff(long BaseFee, long PerKm, double FreeKm, int ServiceBp, long CaptainBase, long CaptainPerKm);
+public sealed record Tariff(long BaseFee, long PerKm, double FreeKm, int ServiceBp, long CaptainBase, long CaptainPerKm, long Step = 5000);
 public sealed record Quote(long Subtotal, long DeliveryFee, long ServiceFee, long Discount, long Tip, long Total, long CaptainFee, long Commission);
 
 public static class Pricing
 {
-    /// <summary>Round to the nearest quarter of a currency unit so cash is easy to handle.</summary>
-    private static long Nice(double v) => (long)Math.Round(v / 25d, MidpointRounding.AwayFromZero) * 25;
+    /// <summary>Round to the smallest note people actually pay with (50 rials by default), so the captain can give change.</summary>
+    private static long Nice(double v, long step) => (long)Math.Round(v / Math.Max(1, step), MidpointRounding.AwayFromZero) * Math.Max(1, step);
 
     public static Quote Calculate(long subtotal, int distanceM, long tip, Tariff t, int commissionBp, Coupon? coupon)
     {
         var km = distanceM / 1000d;
-        var delivery = Nice(t.BaseFee + Math.Max(0, km - t.FreeKm) * t.PerKm);
-        var service = subtotal * t.ServiceBp / 10000;
-        var discount = coupon is null ? 0 : DiscountFor(coupon, subtotal, delivery);
-        var captain = Nice(t.CaptainBase + km * t.CaptainPerKm);
-        var commission = subtotal * commissionBp / 10000;
+        var delivery = Nice(t.BaseFee + Math.Max(0, km - t.FreeKm) * t.PerKm, t.Step);
+        var service = Nice(subtotal * t.ServiceBp / 10000d, t.Step);
+        var discount = coupon is null ? 0 : DiscountFor(coupon, subtotal, delivery, t.Step);
+        var captain = Nice(t.CaptainBase + km * t.CaptainPerKm, t.Step);
+        var commission = Nice(subtotal * commissionBp / 10000d, 100);
         return new(subtotal, delivery, service, discount, tip, subtotal + delivery + service - discount + tip, captain, commission);
     }
 
-    public static long DiscountFor(Coupon c, long subtotal, long delivery)
+    public static long DiscountFor(Coupon c, long subtotal, long delivery, long step = 1)
     {
         var raw = c.Kind switch
         {
-            CouponKind.Percent => subtotal * Math.Clamp(c.Value, 0, 100) / 100,
+            CouponKind.Percent => Nice(subtotal * Math.Clamp(c.Value, 0, 100) / 100d, step),
             CouponKind.Fixed => c.Value,
             _ => delivery
         };
@@ -100,7 +100,7 @@ public static class Pricing
         if (c.EndsAt > 0 && now > c.EndsAt) return "انتهت صلاحية هذا الكوبون";
         if (c.UsageLimit > 0 && c.UsedCount >= c.UsageLimit) return "وصل الكوبون إلى الحد الأقصى للاستخدام";
         if (c.PerUserLimit > 0 && usedByCustomer >= c.PerUserLimit) return "استخدمت هذا الكوبون من قبل";
-        if (subtotal < c.MinOrder) return $"يعمل الكوبون للطلبات من {c.MinOrder / 100m:0.##} فأكثر";
+        if (subtotal < c.MinOrder) return $"يعمل الكوبون للطلبات من {c.MinOrder / 100m:#,0.##} فأكثر";
         return null;
     }
 }
@@ -119,13 +119,19 @@ public static class Text
         return sb.ToString();
     }
 
-    /// <summary>Keeps digits only, converts Arabic digits, and drops a leading 00.</summary>
-    public static string Phone(string s)
+    private static string Digits(string? s) => new((s ?? "").Select(c => c is >= '٠' and <= '٩' ? (char)(c - '٠' + '0') : c is >= '۰' and <= '۹' ? (char)(c - '۰' + '0') : c).Where(char.IsAsciiDigit).ToArray());
+
+    /// <summary>A Yemeni mobile number as nine digits: +967 777 123 456, 00967777123456 and 0777123456 all become 777123456.</summary>
+    public static string Phone(string? s)
     {
-        var d = new string((s ?? "").Select(c => c is >= '٠' and <= '٩' ? (char)(c - '٠' + '0') : c is >= '۰' and <= '۹' ? (char)(c - '۰' + '0') : c)
-            .Where(char.IsAsciiDigit).ToArray());
+        var d = Digits(s);
         if (d.StartsWith("00")) d = d[2..];
-        if (d.Length is < 8 or > 15) throw new AppException("phone", "اكتب رقم جوال صحيحًا");
+        if (d.Length == 12 && d.StartsWith("967")) d = d[3..];
+        if (d.Length == 10 && d[0] == '0') d = d[1..];
+        if (d.Length != 9 || d[0] != '7' || !"01378".Contains(d[1])) throw new AppException("phone", "اكتب رقم جوال يمني من 9 أرقام يبدأ بـ 77 أو 78 أو 73 أو 71 أو 70");
         return d;
     }
+
+    /// <summary>For signing in: accounts created before the Yemeni rule existed still work with their old number.</summary>
+    public static string LoginPhone(string? s) { try { return Phone(s); } catch (AppException) { var d = Digits(s); return d.Length is >= 8 and <= 15 ? d : throw new AppException("phone", "اكتب رقم جوال صحيحًا"); } }
 }

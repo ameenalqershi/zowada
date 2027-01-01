@@ -52,10 +52,10 @@ public static class AuthEndpoints
             return AuthService.View(s.One<User>("SELECT * FROM Users WHERE Id=@Id", new { c.Me().Id })!);
         }));
         me.MapPut("/password", (PasswordBody b, HttpContext c, AuthService a) => a.ChangePassword(c.Me().Id, b.Current, b.Next));
-        me.MapGet("/notifications", (HttpContext c, Database db) => db.Read(s => new
+        me.MapGet("/notifications", (HttpContext c, int? page, Database db) => db.Read(s => new
         {
             unread = s.Scalar<long>("SELECT COUNT(*) FROM Notifications WHERE UserId=@Id AND IsRead=0", new { c.Me().Id }),
-            items = s.Query<Notification>("SELECT * FROM Notifications WHERE UserId=@Id ORDER BY Id DESC LIMIT 60", new { c.Me().Id })
+            page = s.Page("SELECT Id,Title,Body,Kind,RefId,IsRead,CreatedAt FROM Notifications WHERE UserId=@Id ORDER BY Id DESC", new { c.Me().Id }, page)
         }));
         me.MapPost("/notifications/read", (HttpContext c, Database db) => db.Write(s => { s.Exec("UPDATE Notifications SET IsRead=1 WHERE UserId=@Id AND IsRead=0", new { c.Me().Id }); }));
         // Closing an account: personal details are removed, order records stay for accounting.

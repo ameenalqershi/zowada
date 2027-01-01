@@ -1,14 +1,15 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { signal } from '@preact/signals'
 import { Camera, Check, Crop, ImageUp, Images, RotateCw, RefreshCcw, Star, Trash2, X, ZoomIn, ZoomOut } from 'lucide-preact'
-import { ApiError, del, freshToken, haptic, media, server, thumb, toast, useBusy, useData } from './core'
-import { ask, Btn, Empty, Load, Sheet } from './ui'
+import { ApiError, del, freshToken, haptic, media, server, thumb, toast, useBusy, usePages } from './core'
+import { ask, Btn, Empty, Load, More, Sheet } from './ui'
 
-export type Kind = 'logo' | 'cover' | 'dish' | 'banner' | 'avatar'
+export type Kind = 'logo' | 'cover' | 'dish' | 'banner' | 'avatar' | 'receipt'
 /** One place for the shape of every picture in the platform. */
-export const SPEC: Record<Kind, { w: number; h: number; small: number; name: string; round?: boolean }> = {
+export const SPEC: Record<Kind, { w: number; h: number; small: number; name: string; round?: boolean; whole?: boolean }> = {
   logo: { w: 640, h: 640, small: 192, name: 'مربع 1:1' }, cover: { w: 1440, h: 810, small: 480, name: 'عريض 16:9' }, dish: { w: 1200, h: 900, small: 400, name: '4:3' },
   banner: { w: 1440, h: 720, small: 640, name: 'عريض 2:1' }, avatar: { w: 480, h: 480, small: 144, name: 'مربع 1:1', round: true },
+  receipt: { w: 1100, h: 1400, small: 300, name: 'كما هي', whole: true },
 }
 /** How many pictures are on their way; forms wait for zero before saving. */
 export const uploading = signal(0)
@@ -35,8 +36,10 @@ function draw(c: Source, v: View, w: number, h: number) {
   return o
 }
 const encode = (c: HTMLCanvasElement, q: number) => new Promise<Blob>((ok, no) => c.toBlob(b => b ? ok(b) : no(new ApiError('تعذّر تجهيز الصورة', 0)), 'image/webp', q))
+/** The full picture, only made smaller: for documents, where cropping could cut a number off. */
+const shrink = (c: Source, max: number) => { const k = Math.min(1, max / Math.max(c.width, c.height)); const o = document.createElement('canvas'); o.width = Math.round(c.width * k); o.height = Math.round(c.height * k); o.getContext('2d')!.drawImage(c, 0, 0, o.width, o.height); return o }
 async function finish(c: Source, v: View, kind: Kind) {
-  const p = SPEC[kind]; const [a, b] = dims(c, v.r); const seen = Math.min(a, b * p.w / p.h) / v.s; const w = Math.round(Math.max(Math.min(p.w, seen), p.small)); const h = Math.round(w * p.h / p.w)
+  const p = SPEC[kind]; if (p.whole) return { file: await encode(shrink(c, 1600), .84), small: await encode(shrink(c, 400), .8) }; const [a, b] = dims(c, v.r); const seen = Math.min(a, b * p.w / p.h) / v.s; const w = Math.round(Math.max(Math.min(p.w, seen), p.small)); const h = Math.round(w * p.h / p.w)
   const big = draw(c, v, w, h); return { file: await encode(big, .86), small: await encode(draw(c, v, p.small, Math.round(p.small * p.h / p.w)), .8) }
 }
 
@@ -116,19 +119,27 @@ export function Library({ restaurantId, kind, pick, close }: { restaurantId?: nu
   return <Sheet title="مكتبة الصور" close={close}><LibraryGrid restaurantId={restaurantId} kind={kind} pick={pick} /></Sheet>
 }
 export function LibraryGrid({ restaurantId, kind, pick }: { restaurantId?: number; kind?: Kind; pick?: (u: string) => void }) {
-  const q = useData<Row[]>(`/admin/media?restaurantId=${restaurantId ?? 0}`); const [, run] = useBusy(); const [f, setF] = useState<Kind | ''>(kind ?? '')
+  const [f, setF] = useState<Kind | ''>(kind ?? ''); const q = usePages<Row>(`/admin/media?restaurantId=${restaurantId ?? 0}&kind=${f}`); const [, run] = useBusy()
   const names: [Kind | '', string][] = [['', 'الكل'], ['dish', 'وجبات'], ['banner', 'إعلانات'], ['cover', 'أغلفة'], ['logo', 'شعارات']]
-  return <div class="stack"><div class="hs">{names.map(([k, t]) => <button type="button" key={k} class={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{t}</button>)}</div><Load q={q}>{d => { const l = d.filter(m => !f || m.kind === f); return l.length ? <div class="lib">{l.map(m => <div key={m.id} class="shot"><button type="button" aria-label="اختيار الصورة" disabled={!pick} onClick={() => pick?.(m.url)}><img src={thumb(m.url)} alt="" loading="lazy" /></button>{m.inUse ? <span class="tag on">مستخدمة</span> : <button type="button" class="ib rnd x" aria-label="حذف الصورة" onClick={async () => { if (await ask({ title: 'حذف الصورة نهائيًا؟', yes: 'حذف', danger: true }) !== null) run(async () => { await del(`/admin/media/${m.id}`); await q.reload(); toast('حُذفت الصورة') }) }}><Trash2 size={15} /></button>}</div>)}</div> : <Empty icon="search" title="لا صور هنا بعد" text="كل صورة ترفعها تُحفظ هنا لتستخدمها مرة أخرى" /> }}</Load></div>
+  return <div class="stack"><div class="hs">{names.map(([k, t]) => <button type="button" key={k} class={'chip' + (f === k ? ' on' : '')} onClick={() => setF(k)}>{t}</button>)}</div><Load q={q}>{d => { const l = d; return l.length ? <div class="lib">{l.map(m => <div key={m.id} class="shot"><button type="button" aria-label="اختيار الصورة" disabled={!pick} onClick={() => pick?.(m.url)}><img src={thumb(m.url)} alt="" loading="lazy" /></button>{m.inUse ? <span class="tag on">مستخدمة</span> : <button type="button" class="ib rnd x" aria-label="حذف الصورة" onClick={async () => { if (await ask({ title: 'حذف الصورة نهائيًا؟', yes: 'حذف', danger: true }) !== null) run(async () => { await del(`/admin/media/${m.id}`); await q.reload(); toast('حُذفت الصورة') }) }}><Trash2 size={15} /></button>}</div>)}</div> : <Empty icon="search" title="لا صور هنا بعد" text="كل صورة ترفعها تُحفظ هنا لتستخدمها مرة أخرى" /> }}</Load><More q={q} /></div>
+}
+
+// ---------- private pictures ----------
+/** Receipts need the person's sign-in, which an <img> cannot send, so the picture is fetched and shown from memory. */
+export function SafeImg({ u, small }: { u: string; small?: boolean }) {
+  const [src, setSrc] = useState(''); const [bad, setBad] = useState(false)
+  useEffect(() => { let url = ''; let live = true; setSrc(''); setBad(false); (async () => { const r = await fetch(`${server.value}/api/media${small ? u.replace(/\.(\w+)$/, '_t.$1') : u}`, { headers: { Authorization: 'Bearer ' + await freshToken() } }); if (!r.ok) throw 0; url = URL.createObjectURL(await r.blob()); if (live) setSrc(url); else URL.revokeObjectURL(url) })().catch(() => live && setBad(true)); return () => { live = false; if (url) URL.revokeObjectURL(url) } }, [u])
+  return bad ? <span class="mut sm">تعذّر فتح الصورة</span> : src ? <img src={src} alt="إيصال الحوالة" /> : <span class="spin" />
 }
 
 // ---------- fields ----------
 export function PhotoField({ kind, v, set, restaurantId, label, library = true, empty }: { kind: Kind; v?: string | null; set: (u: string | null) => void; restaurantId?: number; label?: string; library?: boolean; empty?: preact.ComponentChildren }) {
   const p = SPEC[kind]; const inp = useRef<HTMLInputElement>(null); const [src, setSrc] = useState<Source | null>(null); const [lib, setLib] = useState(false); const [busy, run] = useBusy(); const up = useUploads(kind, restaurantId, set); const job = up.jobs[up.jobs.length - 1]; const last = useRef<{ url?: string; src: Source } | null>(null)
-  const take = (f: Blob | string) => run(async () => { const s = await open(f); last.current = { src: s }; setSrc(s) })
+  const take = (f: Blob | string) => run(async () => { const s = await open(f); last.current = { src: s }; if (!p.whole) { setSrc(s); return } shrink(s, 480).toBlob(b => up.add(URL.createObjectURL(b!), () => finish(s, START, kind)), 'image/jpeg', .8) })
   const go = (view: View) => { const s = src!; setSrc(null); up.jobs.forEach(j => j.cancel()); draw(s, view, 480, Math.round(480 * p.h / p.w)).toBlob(b => up.add(URL.createObjectURL(b!), () => finish(s, view, kind)), 'image/jpeg', .8) }
   return <div class="stack s">{label && <div class="row between"><span class="b sm">{label}</span><span class="mut xs">{p.name}</span></div>}
-    <div class={'photo' + (p.round ? ' round' : '')} style={{ aspectRatio: `${p.w} / ${p.h}`, maxWidth: p.round ? 148 : p.w === p.h ? 168 : undefined }}>{job ? <Progress j={job} /> : v ? <><img src={media(v)} alt={label ?? ''} />{!p.round && <button type="button" class="ib rnd x" aria-label="إزالة الصورة" onClick={() => { last.current = null; set(null) }}><Trash2 size={16} /></button>}</> : <button type="button" class="drop" disabled={busy} onClick={() => inp.current!.click()}>{busy ? <span class="spin" /> : empty ?? <><ImageUp size={28} /><span class="sm b">إضافة صورة</span></>}</button>}</div>
-    {!job && <div class="row wrap" style="gap:8px"><Btn small kind="" busy={busy} onClick={() => inp.current!.click()}><Camera size={17} />{v ? 'تغيير' : 'رفع صورة'}</Btn>{library && <Btn small kind="" onClick={() => setLib(true)}><Images size={17} />المكتبة</Btn>}{v && <Btn small kind="" disabled={busy} onClick={() => last.current ? setSrc(last.current.src) : take(media(v)!)}><Crop size={17} />قص</Btn>}{v && p.round && <Btn small kind="danger" onClick={() => { last.current = null; set(null) }}>إزالة</Btn>}</div>}
+    <div class={'photo' + (p.round ? ' round' : '')} style={{ aspectRatio: p.whole && !v && !job ? '3 / 1' : `${p.w} / ${p.h}`, maxWidth: p.round ? 148 : p.w === p.h ? 168 : undefined }}>{job ? <Progress j={job} /> : v ? <>{p.whole ? <SafeImg u={v} /> : <img src={media(v)} alt={label ?? ''} />}{!p.round && <button type="button" class="ib rnd x" aria-label="إزالة الصورة" onClick={() => { last.current = null; set(null) }}><Trash2 size={16} /></button>}</> : <button type="button" class="drop" disabled={busy} onClick={() => inp.current!.click()}>{busy ? <span class="spin" /> : empty ?? <><ImageUp size={28} /><span class="sm b">إضافة صورة</span></>}</button>}</div>
+    {!job && <div class="row wrap" style="gap:8px"><Btn small kind="" busy={busy} onClick={() => inp.current!.click()}><Camera size={17} />{v ? 'تغيير' : 'رفع صورة'}</Btn>{library && <Btn small kind="" onClick={() => setLib(true)}><Images size={17} />المكتبة</Btn>}{v && !p.whole && <Btn small kind="" disabled={busy} onClick={() => last.current ? setSrc(last.current.src) : take(media(v)!)}><Crop size={17} />قص</Btn>}{v && p.round && <Btn small kind="danger" onClick={() => { last.current = null; set(null) }}>إزالة</Btn>}</div>}
     <input ref={inp} type="file" accept="image/*" hidden onChange={e => { const t = e.target as HTMLInputElement; const f = t.files?.[0]; if (f) take(f); t.value = '' }} />
     {src && <Cropper src={src} kind={kind} close={() => setSrc(null)} done={go} />}{lib && <Library restaurantId={restaurantId} kind={kind} close={() => setLib(false)} pick={u => { last.current = null; set(u); setLib(false) }} />}</div>
 }

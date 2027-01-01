@@ -1,4 +1,4 @@
-# واجهة البرمجة (99 مسارًا)
+# واجهة البرمجة (107 مسارًا)
 
 القائمة الحية: `GET /api/routes`. الدخول بترويسة `Authorization: Bearer <accessToken>`، والبث الحي عبر SignalR على `/live`.
 المبالغ بأجزاء العملة (100 = 1.00) والأوقات Unix بالمللي ثانية.
@@ -57,6 +57,8 @@
 | PUT | `/api/admin/staff/{id:long}` | مدير |
 | GET | `/api/admin/tickets` | مدير، دعم |
 | POST | `/api/admin/tickets/{id:long}/status` | مدير، دعم |
+| GET | `/api/admin/topups/` | مدير، دعم |
+| POST | `/api/admin/topups/{id:long}/review` | مدير |
 | POST | `/api/auth/captain/apply` | عام |
 | POST | `/api/auth/login` | عام |
 | POST | `/api/auth/logout` | عام |
@@ -67,6 +69,7 @@
 | POST | `/api/banners/{id:long}/click` | عميل |
 | GET | `/api/captain/earnings` | كابتن |
 | GET | `/api/captain/history` | كابتن |
+| GET | `/api/captain/ledger` | كابتن |
 | POST | `/api/captain/location` | كابتن |
 | POST | `/api/captain/offers/{id:long}/accept` | كابتن |
 | POST | `/api/captain/offers/{id:long}/reject` | كابتن |
@@ -89,6 +92,7 @@
 | POST | `/api/me/notifications/read` | أي مستخدم مسجّل |
 | PUT | `/api/me/password` | أي مستخدم مسجّل |
 | POST | `/api/media` | أي مستخدم مسجّل |
+| GET | `/api/media/private/{name}` | أي مستخدم مسجّل |
 | POST | `/api/orders` | عميل |
 | GET | `/api/orders` | عميل |
 | GET | `/api/orders/{id:long}` | أي مستخدم مسجّل |
@@ -97,6 +101,7 @@
 | POST | `/api/orders/{id:long}/messages` | أي مستخدم مسجّل |
 | POST | `/api/orders/{id:long}/review` | عميل |
 | GET | `/api/restaurants/{id:long}` | عام |
+| GET | `/api/restaurants/{id:long}/reviews` | عام |
 | GET | `/api/routes` | عام |
 | GET | `/api/search` | عام |
 | GET | `/api/tickets/` | أي مستخدم مسجّل |
@@ -104,3 +109,6 @@
 | GET | `/api/tickets/{id:long}` | أي مستخدم مسجّل |
 | POST | `/api/tickets/{id:long}/messages` | أي مستخدم مسجّل |
 | GET | `/api/wallet` | عميل |
+| GET | `/api/wallet/topups/` | عميل |
+| POST | `/api/wallet/topups/` | عميل |
+| GET | `/api/wallet/topups/options` | عميل |

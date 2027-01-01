@@ -59,10 +59,11 @@ public static class CustomerEndpoints
             {
                 restaurant = Card(r, st.Get(), lat, lng, Favs(s, c)), r.Address, r.Phone,
                 sections = s.Query<MenuSection>("SELECT * FROM MenuSections WHERE RestaurantId=@id ORDER BY Sort,Id", new { id }),
-                items = s.Query<MenuItem>("SELECT * FROM MenuItems WHERE RestaurantId=@id ORDER BY Sort,Id", new { id }).Select(ItemView),
-                reviews = s.Rows("SELECT v.FoodStars,v.Comment,v.CreatedAt,u.Name FROM Reviews v JOIN Users u ON u.Id=v.CustomerId WHERE v.RestaurantId=@id AND v.IsHidden=0 AND v.Comment<>'' ORDER BY v.CreatedAt DESC LIMIT 20", new { id })
+                items = s.Query<MenuItem>("SELECT * FROM MenuItems WHERE RestaurantId=@id ORDER BY Sort,Id", new { id }).Select(ItemView)
             };
         }));
+
+        api.MapGet("/restaurants/{id:long}/reviews", (long id, int? page, Database db) => db.Read(s => s.Page("SELECT v.OrderId AS Id,v.FoodStars,v.Comment,v.CreatedAt,u.Name FROM Reviews v JOIN Users u ON u.Id=v.CustomerId WHERE v.RestaurantId=@id AND v.IsHidden=0 AND v.Comment<>'' ORDER BY v.CreatedAt DESC, v.OrderId DESC", new { id }, page)));
 
         api.MapGet("/search", (string q, HttpContext c, double? lat, double? lng, Database db, SettingsService st) => db.Read(s =>
         {
@@ -91,17 +92,17 @@ public static class CustomerEndpoints
         u.MapPut("/favorites/{id:long}", (long id, HttpContext c, Database db) => db.Write(s => { s.Exec("INSERT OR IGNORE INTO Favorites (UserId,RestaurantId) SELECT @U,Id FROM Restaurants WHERE Id=@id", new { U = c.Me().Id, id }); }));
         u.MapDelete("/favorites/{id:long}", (long id, HttpContext c, Database db) => db.Write(s => { s.Exec("DELETE FROM Favorites WHERE UserId=@U AND RestaurantId=@id", new { U = c.Me().Id, id }); }));
 
-        u.MapGet("/wallet", (HttpContext c, Database db) => db.Read(s => new
+        u.MapGet("/wallet", (HttpContext c, int? page, Database db) => db.Read(s => new
         {
             balance = s.Scalar<long>("SELECT WalletBalance FROM Users WHERE Id=@Id", new { c.Me().Id }),
-            items = s.Rows("SELECT Id,Amount,Note,OrderId,CreatedAt FROM WalletTx WHERE UserId=@Id ORDER BY Id DESC LIMIT 60", new { c.Me().Id })
+            page = s.Page("SELECT Id,Amount,Note,OrderId,CreatedAt FROM WalletTx WHERE UserId=@Id ORDER BY Id DESC", new { c.Me().Id }, page)
         }));
         u.MapGet("/coupons", (Database db) => db.Read(s => s.Query<Coupon>("SELECT * FROM Coupons WHERE IsActive=1 AND StartsAt<=@Now AND (EndsAt=0 OR EndsAt>@Now) AND (UsageLimit=0 OR UsedCount<UsageLimit) ORDER BY Id", new { Clock.Now })
             .Select(k => new { k.Code, k.Description, k.Kind, k.Value, k.MinOrder, k.EndsAt })));
 
         u.MapPost("/cart/quote", (CartRequest q, HttpContext c, OrderService o) => o.QuoteCart(c.Me().Id, q));
         u.MapPost("/orders", (CartRequest q, HttpContext c, OrderService o) => o.Place(c.Me().Id, q));
-        u.MapGet("/orders", (HttpContext c, OrderService o) => o.List("o.CustomerId=@Id", new { c.Me().Id }, 60));
+        u.MapGet("/orders", (HttpContext c, int? page, bool? active, OrderService o) => o.Page($"o.CustomerId=@Id{(active == true ? " AND o.Status<5" : "")}", new { c.Me().Id }, page));
         u.MapPost("/orders/{id:long}/cancel", (long id, ReasonBody b, HttpContext c, OrderService o) => o.ChangeStatus(id, OrderStatus.Cancelled, c.Me(), b.Reason));
         u.MapPost("/orders/{id:long}/review", (long id, ReviewBody b, HttpContext c, Database db) => db.Write(s =>
         {
@@ -147,7 +148,7 @@ public static class CustomerEndpoints
 
         // ---------- support (customers and captains) ----------
         var t = api.MapGroup("/tickets").RequireAuthorization();
-        t.MapGet("", (HttpContext c, Database db) => db.Read(s => s.Query<Ticket>("SELECT * FROM Tickets WHERE UserId=@Id ORDER BY UpdatedAt DESC LIMIT 50", new { c.Me().Id })));
+        t.MapGet("", (HttpContext c, int? page, Database db) => db.Read(s => s.Page("SELECT * FROM Tickets WHERE UserId=@Id ORDER BY UpdatedAt DESC, Id DESC", new { c.Me().Id }, page, r => r["status"] = ((TicketStatus)(long)r["status"]!).ToString())));
         t.MapPost("", (TicketBody b, HttpContext c, Database db, Live live) =>
         {
             var me = c.Me(); var subject = Check.Text(b.Subject, "عنوان المشكلة", 100); var body = Check.Text(b.Body, "تفاصيل المشكلة", 1000);

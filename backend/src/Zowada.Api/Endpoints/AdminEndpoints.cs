@@ -58,7 +58,7 @@ public static partial class AdminEndpoints
             if (me.IsOffice)
             {
                 r["topRestaurants"] = s.Rows("SELECT r.Id,r.Name,r.Icon,COUNT(*) AS Orders,SUM(o.Total) AS Sales FROM Orders o JOIN Restaurants r ON r.Id=o.RestaurantId WHERE o.Status=5 AND o.CreatedAt>=@from GROUP BY r.Id ORDER BY Sales DESC LIMIT 5", a);
-                r["counts"] = s.Rows("SELECT (SELECT COUNT(*) FROM Captains WHERE IsOnline=1 AND Status=1) AS Online,(SELECT COUNT(*) FROM Captains WHERE Status=1) AS Captains,(SELECT COUNT(*) FROM Captains WHERE Status=0) AS PendingCaptains,(SELECT COUNT(*) FROM Tickets WHERE Status=0) AS OpenTickets,(SELECT COUNT(*) FROM Banners WHERE Status=1) AS PendingAds,(SELECT COUNT(*) FROM Users WHERE Realm='customer') AS Customers,(SELECT COUNT(*) FROM Orders WHERE Status IN (1,2) AND CaptainId IS NULL) AS Unassigned")[0];
+                r["counts"] = s.Rows("SELECT (SELECT COUNT(*) FROM Captains WHERE IsOnline=1 AND Status=1) AS Online,(SELECT COUNT(*) FROM Captains WHERE Status=1) AS Captains,(SELECT COUNT(*) FROM Captains WHERE Status=0) AS PendingCaptains,(SELECT COUNT(*) FROM Tickets WHERE Status=0) AS OpenTickets,(SELECT COUNT(*) FROM Banners WHERE Status=1) AS PendingAds,(SELECT COUNT(*) FROM TopUps WHERE Status=0) AS PendingTopUps,(SELECT COUNT(*) FROM Users WHERE Realm='customer') AS Customers,(SELECT COUNT(*) FROM Orders WHERE Status IN (1,2) AND CaptainId IS NULL) AS Unassigned")[0];
             }
             return r;
         }));
@@ -69,8 +69,8 @@ public static partial class AdminEndpoints
             var me = c.Me();
             var w = group switch { "new" => "o.Status=0", "preparing" => "o.Status IN (1,2)", "delivery" => "o.Status IN (3,4)", "active" => "o.Status<5", "done" => "o.Status=5", "cancelled" => "o.Status=6", _ => "1=1" };
             var text = (q ?? "").Trim();
-            return os.List($"{w} AND (@R=0 OR o.RestaurantId=@R) AND (@text='' OR o.Number=@text OR c.Name LIKE '%'||@text||'%' OR r.Name LIKE '%'||@text||'%' OR (@R=0 AND c.Phone LIKE '%'||@text||'%'))",
-                new { R = me.Role == Role.Manager ? me.RestaurantId ?? -1 : 0, text }, 30, Math.Max(0, page ?? 0) * 30);
+            return os.Page($"{w} AND (@R=0 OR o.RestaurantId=@R) AND (@text='' OR o.Number=@text OR c.Name LIKE '%'||@text||'%' OR r.Name LIKE '%'||@text||'%' OR (@R=0 AND c.Phone LIKE '%'||@text||'%'))",
+                new { R = me.Role == Role.Manager ? me.RestaurantId ?? -1 : 0, text }, page);
         });
         staff.MapPost("/orders/{id:long}/status", (long id, StatusBody b, HttpContext c, OrderService os, Database db) =>
         {
@@ -87,7 +87,7 @@ public static partial class AdminEndpoints
         // ---------- captains ----------
         office.MapGet("/captains", (Database db) => db.Read(s => s.Rows("SELECT u.Id,u.Name,u.Phone,u.AvatarUrl,u.IsActive,u.CreatedAt,c.Vehicle,c.PlateNo,c.NationalId,c.Status,c.IsOnline,c.Lat,c.Lng,c.LocationAt,c.CashInHand,c.Balance,c.RatingSum,c.RatingCount,c.CompletedCount,(SELECT COUNT(*) FROM Orders o WHERE o.CaptainId=u.Id AND o.Status IN (1,2,3,4)) AS ActiveOrders FROM Captains c JOIN Users u ON u.Id=c.UserId ORDER BY c.Status, c.IsOnline DESC, u.Name")
             .Select(r => { r["status"] = ((CaptainStatus)(long)r["status"]!).ToString(); return r; })));
-        office.MapGet("/captains/{id:long}/ledger", (long id, Database db) => db.Read(s => s.Rows("SELECT Id,Kind,Amount,Note,CreatedAt FROM CaptainLedger WHERE CaptainId=@id ORDER BY Id DESC LIMIT 60", new { id })));
+        office.MapGet("/captains/{id:long}/ledger", (long id, int? page, Database db) => db.Read(s => s.Page("SELECT Id,Kind,Amount,Note,CreatedAt FROM CaptainLedger WHERE CaptainId=@id ORDER BY CreatedAt DESC, Id DESC", new { id }, page)));
         office.MapPost("/captains/{id:long}/status", (long id, CaptainStatusBody b, HttpContext c, Database db, Live live) =>
         {
             db.Write(s =>
@@ -106,16 +106,16 @@ public static partial class AdminEndpoints
                 var n = cap.Balance - cap.CashInHand;
                 s.Exec("UPDATE Captains SET Balance=0, CashInHand=0 WHERE UserId=@id", new { id });
                 OrderService.Ledger(s, id, null, "settlement", n, n >= 0 ? "تسوية: دُفع للكابتن" : "تسوية: سلّم الكابتن النقد");
-                Audit(s, c.Me(), "تسوية كابتن", $"{s.Scalar<string>("SELECT Name FROM Users WHERE Id=@id", new { id })}: {n / 100m:0.00}");
+                Audit(s, c.Me(), "تسوية كابتن", $"{s.Scalar<string>("SELECT Name FROM Users WHERE Id=@id", new { id })}: {n / 100m:#,0.##}");
                 return n;
             });
-            live.Notify(id, "تمت تسوية حسابك", net >= 0 ? $"المبلغ المدفوع لك {net / 100m:0.00}" : $"المبلغ الذي سلّمته {-net / 100m:0.00}", "wallet");
+            live.Notify(id, "تمت تسوية حسابك", net >= 0 ? $"المبلغ المدفوع لك {net / 100m:#,0.##}" : $"المبلغ الذي سلّمته {-net / 100m:#,0.##}", "wallet");
             return new { net };
         });
 
         // ---------- customers ----------
-        office.MapGet("/customers", (string? q, int? page, Database db) => db.Read(s => s.Rows("SELECT u.Id,u.Name,u.Phone,u.AvatarUrl,u.IsActive,u.WalletBalance,u.CreatedAt,(SELECT COUNT(*) FROM Orders o WHERE o.CustomerId=u.Id) AS Orders,(SELECT COALESCE(SUM(Total),0) FROM Orders o WHERE o.CustomerId=u.Id AND o.Status=5) AS Spent FROM Users u WHERE u.Realm='customer' AND (@t='' OR u.Name LIKE '%'||@t||'%' OR u.Phone LIKE '%'||@t||'%') ORDER BY u.Id DESC LIMIT 30 OFFSET @o", new { t = (q ?? "").Trim(), o = Math.Max(0, page ?? 0) * 30 })));
-        office.MapGet("/customers/{id:long}/orders", (long id, OrderService os) => os.List("o.CustomerId=@id", new { id }, 20));
+        office.MapGet("/customers", (string? q, int? page, Database db) => db.Read(s => s.Page("SELECT u.Id,u.Name,u.Phone,u.AvatarUrl,u.IsActive,u.WalletBalance,u.CreatedAt,(SELECT COUNT(*) FROM Orders o WHERE o.CustomerId=u.Id) AS Orders,(SELECT COALESCE(SUM(Total),0) FROM Orders o WHERE o.CustomerId=u.Id AND o.Status=5) AS Spent FROM Users u WHERE u.Realm='customer' AND (@t='' OR u.Name LIKE '%'||@t||'%' OR u.Phone LIKE '%'||@t||'%') ORDER BY u.Id DESC", new { t = (q ?? "").Trim() }, page)));
+        office.MapGet("/customers/{id:long}/orders", (long id, int? page, OrderService os) => os.Page("o.CustomerId=@id", new { id }, page));
         office.MapPost("/customers/{id:long}/active", (long id, ActiveBody b, HttpContext c, Database db) => db.Write(s =>
         {
             Check.That(s.Exec("UPDATE Users SET IsActive=@IsActive WHERE Id=@id AND Realm='customer'", new { b.IsActive, id }) > 0, "العميل غير موجود");
@@ -124,15 +124,15 @@ public static partial class AdminEndpoints
         }));
         admin.MapPost("/customers/{id:long}/wallet", (long id, AmountBody b, HttpContext c, Database db, Live live) =>
         {
-            Check.That(b.Amount != 0 && Math.Abs(b.Amount) <= 10_000_00, "اكتب مبلغًا صحيحًا لا يتجاوز 10,000");
+            Check.That(b.Amount != 0 && Math.Abs(b.Amount) <= 1_000_000_00, "اكتب مبلغًا صحيحًا لا يتجاوز 1,000,000");
             var note = Check.Text(b.Note, "السبب", 100);
             db.Write(s =>
             {
                 Check.That(s.Scalar<long>("SELECT COUNT(*) FROM Users WHERE Id=@id AND Realm='customer'", new { id }) == 1, "العميل غير موجود");
                 OrderService.Wallet(s, id, b.Amount, note, null);
-                Audit(s, c.Me(), "تعديل محفظة", $"{s.Scalar<string>("SELECT Name FROM Users WHERE Id=@id", new { id })}: {b.Amount / 100m:+0.00;-0.00} ({note})");
+                Audit(s, c.Me(), "تعديل محفظة", $"{s.Scalar<string>("SELECT Name FROM Users WHERE Id=@id", new { id })}: {b.Amount / 100m:+#,0.##;-#,0.##} ({note})");
             });
-            live.Notify(id, b.Amount > 0 ? "أُضيف رصيد إلى محفظتك" : "خُصم رصيد من محفظتك", $"{Math.Abs(b.Amount) / 100m:0.00}: {note}", "wallet");
+            live.Notify(id, b.Amount > 0 ? "أُضيف رصيد إلى محفظتك" : "خُصم رصيد من محفظتك", $"{Math.Abs(b.Amount) / 100m:#,0.##}: {note}", "wallet");
         });
 
         // ---------- restaurants and menus ----------
@@ -236,10 +236,9 @@ public static partial class AdminEndpoints
         }));
         admin.MapDelete("/coupons/{id:long}", (long id, HttpContext c, Database db) => db.Write(s => { s.Exec("DELETE FROM Coupons WHERE Id=@id", new { id }); Audit(s, c.Me(), "حذف كوبون", id.ToString()); }));
         // ---------- reviews, support, messages ----------
-        staff.MapGet("/reviews", (HttpContext c, Database db) => db.Read(s => s.Rows("SELECT v.*,o.Number,r.Name AS RestaurantName,u.Name AS CustomerName,k.Name AS CaptainName FROM Reviews v JOIN Orders o ON o.Id=v.OrderId JOIN Restaurants r ON r.Id=v.RestaurantId JOIN Users u ON u.Id=v.CustomerId LEFT JOIN Users k ON k.Id=v.CaptainId WHERE @R=0 OR v.RestaurantId=@R ORDER BY v.CreatedAt DESC LIMIT 100", new { R = c.Me().Role == Role.Manager ? c.Me().RestaurantId ?? -1 : 0 })));
+        staff.MapGet("/reviews", (HttpContext c, int? page, bool? low, Database db) => db.Read(s => s.Page("SELECT v.*,o.Number,r.Name AS RestaurantName,u.Name AS CustomerName,k.Name AS CaptainName FROM Reviews v JOIN Orders o ON o.Id=v.OrderId JOIN Restaurants r ON r.Id=v.RestaurantId JOIN Users u ON u.Id=v.CustomerId LEFT JOIN Users k ON k.Id=v.CaptainId WHERE (@R=0 OR v.RestaurantId=@R) AND (@L=0 OR v.FoodStars<=3 OR v.CaptainStars BETWEEN 1 AND 3) ORDER BY v.CreatedAt DESC, v.OrderId DESC", new { R = c.Me().Role == Role.Manager ? c.Me().RestaurantId ?? -1 : 0, L = low == true }, page)));
         office.MapPost("/reviews/{id:long}/visible", (long id, ActiveBody b, HttpContext c, Database db) => db.Write(s => { s.Exec("UPDATE Reviews SET IsHidden=@H WHERE OrderId=@id", new { H = !b.IsActive, id }); Audit(s, c.Me(), b.IsActive ? "إظهار تقييم" : "إخفاء تقييم", $"الطلب {10000 + id}"); }));
-        office.MapGet("/tickets", (Database db) => db.Read(s => s.Rows("SELECT t.*,u.Name AS UserName,u.Realm FROM Tickets t JOIN Users u ON u.Id=t.UserId ORDER BY t.Status, t.UpdatedAt DESC LIMIT 100")
-            .Select(r => { r["status"] = ((TicketStatus)(long)r["status"]!).ToString(); return r; })));
+        office.MapGet("/tickets", (int? page, TicketStatus? status, Database db) => db.Read(s => s.Page("SELECT t.*,u.Name AS UserName,u.Realm FROM Tickets t JOIN Users u ON u.Id=t.UserId WHERE @st IS NULL OR t.Status=@st ORDER BY t.Status, t.UpdatedAt DESC, t.Id DESC", new { st = (long?)status }, page, r => r["status"] = ((TicketStatus)(long)r["status"]!).ToString())));
         office.MapPost("/tickets/{id:long}/status", (long id, TicketStatusBody b, Database db) => db.Write(s => { s.Exec("UPDATE Tickets SET Status=@Status WHERE Id=@id", new { b.Status, id }); }));
         admin.MapPost("/broadcast", (BroadcastBody b, HttpContext c, Database db, Live live) =>
         {
@@ -274,18 +273,18 @@ public static partial class AdminEndpoints
         }));
         admin.MapGet("/settings", (SettingsService st) => st.Get());
         admin.MapPut("/settings", (AppSettings b, HttpContext c, SettingsService st, Database db) => { st.Save(b); db.Write(s => Audit(s, c.Me(), "حفظ الإعدادات", "")); return b; });
-        admin.MapGet("/audit", (Database db) => db.Read(s => s.Rows("SELECT * FROM Audit ORDER BY Id DESC LIMIT 200")));
+        admin.MapGet("/audit", (int? page, Database db) => db.Read(s => s.Page("SELECT * FROM Audit ORDER BY Id DESC", new { }, page)));
     }
 
     private static object SaveItem(Database db, Me me, long id, ItemBody b)
     {
         me.EnsureRestaurant(b.RestaurantId);
-        Check.That(b.Price is > 0 and <= 1_000_000, "اكتب سعرًا صحيحًا"); Check.That(b.OldPrice == 0 || b.OldPrice > b.Price, "السعر قبل الخصم يجب أن يكون أعلى من السعر الحالي");
+        Check.That(b.Price is > 0 and <= 1_000_000_00, "اكتب سعرًا صحيحًا"); Check.That(b.OldPrice == 0 || b.OldPrice > b.Price, "السعر قبل الخصم يجب أن يكون أعلى من السعر الحالي");
         var ids = new HashSet<string>();
         var groups = (b.Options ?? []).Select(g =>
         {
             Check.That(g.Choices is { Count: > 0 and <= 30 }, $"أضف خيارات إلى «{g.Name}»"); Check.That(g.Min >= 0 && g.Max >= Math.Max(1, g.Min) && g.Min <= g.Choices.Count, $"راجع عدد الاختيارات في «{g.Name}»");
-            return g with { Id = Key(g.Id), Name = Check.Text(g.Name, "اسم مجموعة الخيارات", 40), Choices = g.Choices.Select(x => { Check.That(x.Price is >= 0 and <= 1_000_000, "سعر الخيار غير صحيح"); return x with { Id = Key(x.Id), Name = Check.Text(x.Name, "اسم الخيار", 40) }; }).ToList() };
+            return g with { Id = Key(g.Id), Name = Check.Text(g.Name, "اسم مجموعة الخيارات", 40), Choices = g.Choices.Select(x => { Check.That(x.Price is >= 0 and <= 1_000_000_00, "سعر الخيار غير صحيح"); return x with { Id = Key(x.Id), Name = Check.Text(x.Name, "اسم الخيار", 40) }; }).ToList() };
         }).ToList();
         string Key(string? k) { if (string.IsNullOrWhiteSpace(k) || k.Length > 40 || k.Contains(',') || !ids.Add(k)) { k = Guid.NewGuid().ToString("N")[..8]; ids.Add(k); } return k; }
         var pics = (b.Images ?? (b.ImageUrl is null ? [] : [b.ImageUrl])).Select(u => Image(u)).OfType<string>().Distinct().ToList();
@@ -328,5 +327,6 @@ public static partial class AdminEndpoints
 public static class AppPaths
 {
     public static string Data(IConfiguration c) { var p = Path.GetFullPath(c["DataPath"] ?? "data"); Directory.CreateDirectory(p); return p; }
+    public static string Private(IConfiguration c) { var p = Path.Combine(Data(c), "private"); Directory.CreateDirectory(p); return p; }
     public static string Uploads(IConfiguration c) { var p = Path.Combine(Data(c), "uploads"); Directory.CreateDirectory(p); return p; }
 }

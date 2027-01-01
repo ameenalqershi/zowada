@@ -55,7 +55,7 @@ setTheme(theme.value)
 const baked = import.meta.env.VITE_API_URL ?? ''
 export const server = signal<string>(native ? store.get('server', baked) : baked)
 export const session = signal<Session | null>(store.get('session', null))
-export const config = signal<Config>(store.get('config', { appName: 'زوّادة', currency: 'ر.س', supportPhone: '', centerLat: 24.7136, centerLng: 46.6753, mapTileUrl: '', mapAttribution: '', ordersPaused: false, pausedMessage: '', utcOffsetMinutes: 180 }))
+export const config = signal<Config>(store.get('config', { appName: 'زوّادة', currency: 'ر.ي', supportPhone: '', centerLat: 15.346, centerLng: 44.2, mapTileUrl: '', mapAttribution: '', ordersPaused: false, pausedMessage: '', utcOffsetMinutes: 180 }))
 export const online = signal(true)
 export const me = () => session.value!.user
 export function setSession(s: Session | null) {
@@ -143,6 +143,21 @@ export function useData<T>(path: string | null, events: Ev[] = [], filter?: (d: 
   useEffect(() => { let t: any; const off = [...events, 'reconnected' as Ev].map(e => on(e, d => { if (e === 'reconnected' || !filter || filter(d)) { clearTimeout(t); t = setTimeout(load, 120) } })); return () => { clearTimeout(t); off.forEach(f => f()) } }, [path])
   return { data, error, reload: load, setData }
 }
+/** A list that arrives page by page. `head` is the first answer whole, for totals that come with it. */
+export function usePages<T>(path: string | null, events: Ev[] = [], pick: (r: any) => { items: T[]; more: boolean } = r => r) {
+  const [s, set] = useState<{ items: T[] | null; more: boolean; pages: number; head: any }>({ items: null, more: false, pages: 1, head: null }); const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false); const seq = useRef(0); const pages = useRef(1)
+  const url = (n: number) => `${path}${path!.includes('?') ? '&' : '?'}page=${n}`; const key = (x: any) => x.id ?? x.orderId
+  const merge = (l: T[][]) => { const seen = new Set(); return l.flat().filter(x => !seen.has(key(x)) && seen.add(key(x))) }
+  const load = async (n = pages.current) => {
+    if (!path) return; const q = ++seq.current
+    try { const r = await Promise.all(Array.from({ length: n }, (_, i) => get<any>(url(i)))); if (q !== seq.current) return; const p = r.map(pick); pages.current = n; set({ items: merge(p.map(x => x.items)), more: p[n - 1].more, pages: n, head: r[0] }); setError(null) }
+    catch (e: any) { if (q === seq.current) setError(e.message) }
+  }
+  const next = async () => { if (busy) return; setBusy(true); const q = seq.current; try { const p = pick(await get<any>(url(pages.current))); if (q === seq.current) { pages.current++; set(x => ({ ...x, items: merge([x.items ?? [], p.items]), more: p.more, pages: pages.current })) } } catch (e: any) { toast(e.message, 'bad') } finally { setBusy(false) } }
+  useEffect(() => { pages.current = 1; set({ items: null, more: false, pages: 1, head: null }); setError(null); load(1) }, [path])
+  useEffect(() => { let t: any; const off = [...events, 'reconnected' as Ev].map(e => on(e, () => { clearTimeout(t); t = setTimeout(() => load(), 150) })); return () => { clearTimeout(t); off.forEach(f => f()) } }, [path])
+  return { data: s.items, more: s.more, head: s.head, error, reload: () => load(), next, busy }
+}
 /** Runs an action once at a time and shows its error as a toast. */
 export function useBusy() {
   const [busy, set] = useState(false); const lock = useRef(false)
@@ -184,6 +199,10 @@ export const when = (t: number) => `${date(t)} ${time(t)}`
 export const ago = (t: number) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'الآن' : m < 60 ? `قبل ${m} د` : m < 1440 ? `قبل ${Math.floor(m / 60)} س` : date(t) }
 export const plural = (n: number, one: string, two: string, few: string, many: string) => n === 1 ? one : n === 2 ? two : n % 100 >= 3 && n % 100 <= 10 ? `${n} ${few}` : `${n} ${many}`
 export const LABEL: Record<Status, string> = { Placed: 'بانتظار المطعم', Preparing: 'قيد التحضير', Ready: 'جاهز للاستلام', OnTheWay: 'في الطريق', Arrived: 'وصل الكابتن', Delivered: 'تم التسليم', Cancelled: 'ملغي' }
+/** What people type: 777 123 456, +967777123456, or Arabic digits. */
+export const digits = (v: string) => v.replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 1632)).replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 1776)).replace(/\D/g, '')
+export const mobile = (v: string) => { let d = digits(v).replace(/^00/, ''); if (d.length === 12 && d.startsWith('967')) d = d.slice(3); if (d.length === 10 && d[0] === '0') d = d.slice(1); return d }
+export const isMobile = (v: string) => /^7[01378]\d{7}$/.test(mobile(v))
 export const TONE: Record<Status, string> = { Placed: 'warn', Preparing: 'acc', Ready: 'acc', OnTheWay: 'acc', Arrived: 'acc', Delivered: 'ok', Cancelled: 'bad' }
 export const isActive = (s: Status) => s !== 'Delivered' && s !== 'Cancelled'
 export const VEHICLE: Record<string, string> = { motorcycle: 'دراجة نارية', car: 'سيارة', bicycle: 'دراجة هوائية' }
